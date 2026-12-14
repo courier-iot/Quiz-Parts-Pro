@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: http: data:; media-src https: http:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <title>Quiz Parts Pro</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- Step 1: choose save folder -->
+  <section id="folderScreen" class="screen">
+    <div class="folder-card">
+      <div class="brand big"><span class="brand-mark">?</span><span>Quiz Parts <b>Pro</b></span></div>
+      <h1>Where should your quiz parts go?</h1>
+      <p class="muted">Pick a folder. Everything you collect in this session will be saved there.</p>
+
+      <div id="lastFolderBox" class="last-folder" hidden>
+        <div class="muted small">Last used</div>
+        <div id="lastFolderPath" class="path"></div>
+        <button id="useLastBtn" class="btn primary">Use this folder</button>
+      </div>
+
+      <button id="chooseFolderBtn" class="btn big-btn">📁 Choose a folder…</button>
+      <p id="folderError" class="error" hidden></p>
+    </div>
+  </section>
+
+  <!-- Step 2: search & collect -->
+  <section id="mainScreen" class="screen" hidden>
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">?</span><span>Quiz Parts <b>Pro</b></span></div>
+      <nav class="tabs" role="tablist">
+        <button class="tab is-active" data-tab="pictures" role="tab">🖼️ Pictures</button>
+        <button class="tab" data-tab="sounds" role="tab">🎵 Sounds</button>
+      </nav>
+      <div class="top-actions">
+        <button id="folderChip" class="chip" title="Change save folder">📁 <span id="folderChipText"></span></button>
+        <button id="settingsBtn" class="icon-btn" title="Settings">⚙</button>
+      </div>
+    </header>
+
+    <div class="filterbar">
+      <div id="filterRow" class="filter-row"></div>
+      <form id="searchForm" class="search-row">
+        <input id="searchText" type="search" placeholder="Search…" autocomplete="off">
+        <button class="btn primary" type="submit">Search</button>
+      </form>
+    </div>
+
+    <div id="notice" class="notice" hidden></div>
+
+    <main id="results" class="results"></main>
+
+    <div class="loadmore-wrap">
+      <button id="loadMoreBtn" class="btn" hidden>Load more</button>
+      <div id="loading" class="loading" hidden><span class="spinner"></span> Searching…</div>
+    </div>
+
+    <!-- Selection tray -->
+    <footer class="tray">
+      <div class="tray-info">
+        <div class="tray-count"><b id="trayCount">0</b> selected</div>
+        <button id="clearTrayBtn" class="link-btn" type="button">Clear</button>
+      </div>
+      <div id="trayItems" class="tray-items">
+        <div class="tray-empty muted">Click pictures or sounds to add them here.</div>
+      </div>
+      <button id="saveBtn" class="btn primary save-btn" disabled>💾 Save</button>
+    </footer>
+  </section>
+
+  <!-- Preview lightbox -->
+  <div id="lightbox" class="overlay" hidden>
+    <div class="lightbox">
+      <img id="lightboxImg" alt="">
+      <div class="lightbox-bar">
+        <div>
+          <div id="lightboxTitle" class="lb-title"></div>
+          <div id="lightboxMeta" class="muted small"></div>
+        </div>
+        <div class="lb-actions">
+          <button id="lightboxSource" class="btn">Source page ↗</button>
+          <button id="lightboxToggle" class="btn primary">Add</button>
+          <button id="lightboxClose" class="btn">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings -->
+  <div id="settings" class="overlay" hidden>
+    <div class="modal">
+      <h2>Settings</h2>
+
+      <label class="field">
+        <span>TMDB API key (for Movies &amp; TV)</span>
+        <div class="row">
+          <input id="tmdbKey" type="password" placeholder="Paste your API key or read access token" autocomplete="off">
+          <button id="tmdbShow" class="btn" type="button">Show</button>
+        </div>
+        <small class="muted">Free from themoviedb.org → Settings → API. <a href="#" id="tmdbLink">Get a key ↗</a></small>
+      </label>
+
+      <label class="field">
+        <span>Wikimedia picture size</span>
+        <select id="wikiSize">
+          <option value="large">Large (1280 px wide) — recommended</option>
+          <option value="original">Original (can be very big)</option>
+        </select>
+      </label>
+
+      <label class="checkrow"><input id="writeCredits" type="checkbox"> Write a credits file with each save (source, creator, license)</label>
+      <label class="checkrow"><input id="subfolders" type="checkbox"> Put files in "Pictures" and "Sounds" subfolders</label>
+
+      <div class="about muted small">
+        <p>Pictures: Openverse, Wikimedia Commons, TMDB. Sounds: Openverse.</p>
+        <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+        <p>Movie and TV images are copyrighted by their owners — fine for a private game night, ask before using them publicly.</p>
+        <p id="versionText"></p>
+      </div>
+
+      <div class="modal-actions">
+        <button id="settingsCancel" class="btn">Cancel</button>
+        <button id="settingsSave" class="btn primary">Save settings</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="catalog.js"></script>
+  <script src="dropdown.js"></script>
+  <script src="sources.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
