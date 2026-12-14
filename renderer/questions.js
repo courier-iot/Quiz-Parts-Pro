@@ -294,7 +294,57 @@
     </body></html>`;
   }
 
+  // ---------- plain-text copies ----------
+  const LETTERS = 'ABCDEFGHIJ';
+
+  function questionText(style, q, idx, withAnswers) {
+    const lines = [];
+    if (style === 'jeopardy') {
+      lines.push(`$${q.value} - ${q.q}`);
+      if (withAnswers) lines.push(`   Response: What is ${q.answer}?`);
+      return lines.join('\n');
+    }
+    if (style === 'trivia') {
+      lines.push(`${idx + 1}. ${q.q}${q.type === 'tf' ? ' (True or False)' : ''}`);
+      if (q.type === 'mc') q.choices.forEach((c, i) => lines.push(`   ${LETTERS[i]}) ${c}`));
+      if (withAnswers) {
+        const i = q.type === 'mc' ? q.choices.indexOf(q.answer) : -1;
+        lines.push(`   Answer: ${i >= 0 ? LETTERS[i] + ') ' : ''}${q.answer}`);
+      }
+      return lines.join('\n');
+    }
+    if (style === 'feud') {
+      lines.push(`${idx + 1}. ${q.q}${withAnswers ? '' : ` (${q.answers.length} answers on the board)`}`);
+      if (withAnswers) q.answers.forEach((a, i) => lines.push(`   ${i + 1}. ${a.text} - ${a.pts}`));
+      return lines.join('\n');
+    }
+    lines.push(`${idx + 1}. ${q.q}`);
+    if (withAnswers) lines.push(`   Answer: ${q.answer}`);
+    return lines.join('\n');
+  }
+
+  function roundText(round, withAnswers) {
+    const st = styleById(round.style);
+    const title = round.title || st.name;
+    const out = [title, '='.repeat(Math.min(title.length, 60)), ''];
+    if (round.style === 'jeopardy') {
+      const cats = [];
+      for (const q of round.questions) if (!cats.includes(q.category)) cats.push(q.category);
+      cats.forEach((c) => {
+        out.push(String(c).toUpperCase());
+        round.questions.filter((q) => q.category === c).sort((a, b) => a.value - b.value)
+          .forEach((q) => out.push(questionText('jeopardy', q, 0, withAnswers)));
+        out.push('');
+      });
+    } else {
+      round.questions.forEach((q, i) => { out.push(questionText(round.style, q, i, withAnswers)); out.push(''); });
+    }
+    return out.join('\n').trim() + '\n';
+  }
+
   window.QGen = {
+    questionText,
+    roundText,
     STYLES,
     styleById,
     uid,

@@ -1,5 +1,5 @@
 // Quiz Parts Pro — main process
-const { app, BrowserWindow, ipcMain, dialog, shell, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, net, Menu, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -83,6 +83,23 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
+
+  // Right-click menu for text boxes and selected text.
+  win.webContents.on('context-menu', (_e, params) => {
+    const items = [];
+    if (params.isEditable) {
+      items.push(
+        { role: 'cut', enabled: params.editFlags.canCut },
+        { role: 'copy', enabled: params.editFlags.canCopy },
+        { role: 'paste', enabled: params.editFlags.canPaste },
+        { type: 'separator' },
+        { role: 'selectAll' }
+      );
+    } else if (params.selectionText && params.selectionText.trim()) {
+      items.push({ role: 'copy' }, { type: 'separator' }, { role: 'selectAll' });
+    }
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
 }
 
 app.whenReady().then(createWindow);
@@ -143,6 +160,7 @@ async function isWritableDir(p) {
 
 // ---------- IPC ----------
 ipcMain.handle('app:version', () => app.getVersion());
+ipcMain.handle('clipboard:write', (_e, text) => { clipboard.writeText(String(text ?? '')); return true; });
 ipcMain.handle('app:info', () => {
   const pf = portableConfigPath();
   return {

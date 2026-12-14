@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('qp', {
   version: () => ipcRenderer.invoke('app:version'),
+  copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
   appInfo: () => ipcRenderer.invoke('app:info'),
   saveSheet: (payload) => ipcRenderer.invoke('save:sheet', payload),
   getConfig: () => ipcRenderer.invoke('config:get'),

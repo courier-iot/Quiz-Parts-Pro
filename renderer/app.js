@@ -620,6 +620,15 @@
   }
 
   // ---------- questions ----------
+  async function copyText(text, msg) {
+    try {
+      await window.qp.copyText(text);
+      toast(msg);
+    } catch {
+      toast('Could not copy. Select the text and press Ctrl+C instead.');
+    }
+  }
+
   function defaultRoundTitle(st, o) {
     const pick = (fid) => {
       const f = st.filters.find((x) => x.id === fid);
@@ -702,6 +711,10 @@
     if (d.style === 'jeopardy') head.append(el('span', 'qnum jv', `$${q.value}`));
     else head.append(el('span', 'qnum', String(idx + 1)));
     if (q.category && d.style !== 'jeopardy') head.append(el('span', 'qtag', q.category + (q.difficulty ? ` · ${q.difficulty}` : '')));
+    const cp = el('button', 'qcopy', '📋');
+    cp.title = 'Copy this question and answer';
+    cp.addEventListener('click', () => copyText(QGen.questionText(d.style, q, idx, true), 'Question copied.'));
+    head.append(cp);
     const del = el('button', 'qdel', '×');
     del.title = 'Remove question';
     del.addEventListener('click', () => { d.questions.splice(idx, 1); renderDraft(); });
@@ -833,6 +846,13 @@
       sh.addEventListener('click', () => { d.questions = QGen.shuffle(d.questions); renderDraft(); });
       head.append(sh);
     }
+    const copyAll = el('button', 'btn', '📋 Copy');
+    copyAll.title = 'Copy every question with answers';
+    copyAll.addEventListener('click', () => copyText(QGen.roundText(d, true), 'Round copied with answers.'));
+    const copyPlayers = el('button', 'btn', '📋 No answers');
+    copyPlayers.title = 'Copy the questions without answers';
+    copyPlayers.addEventListener('click', () => copyText(QGen.roundText(d, false), 'Round copied without answers.'));
+    head.append(copyAll, copyPlayers);
     const discard = el('button', 'btn', 'Discard');
     discard.addEventListener('click', () => { ts.draft = null; renderDraft(); });
     const add = el('button', 'btn primary', '＋ Add round to tray');
