@@ -114,6 +114,11 @@
 
       <label class="checkrow"><input id="writeCredits" type="checkbox"> Write a credits file with each save (source, creator, license)</label>
       <label class="checkrow"><input id="subfolders" type="checkbox"> Put files in "Pictures" and "Sounds" subfolders</label>
+      <label class="checkrow"><input id="autoUpdate" type="checkbox"> Check for updates when the app starts</label>
+      <div class="update-row">
+        <button id="checkUpdateBtn" class="btn" type="button">Check for updates now</button>
+        <span id="updateStatus" class="muted small"></span>
+      </div>
 
       <div class="about muted small">
         <p id="settingsWhere"></p>
@@ -128,6 +133,14 @@
         <button id="settingsSave" class="btn primary">Save settings</button>
       </div>
     </div>
+  </div>
+
+  <div id="updateBar" class="update-bar" hidden>
+    <span id="updateText"></span>
+    <div class="update-progress" hidden><div id="updateFill"></div></div>
+    <button id="updateNowBtn" class="btn primary small-btn">Update now</button>
+    <button id="updatePageBtn" class="btn small-btn" hidden>Release page</button>
+    <button id="updateLaterBtn" class="link-btn">Later</button>
   </div>
 
   <div id="toast" class="toast" hidden></div>

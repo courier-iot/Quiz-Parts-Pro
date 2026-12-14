@@ -4,6 +4,14 @@ contextBridge.exposeInMainWorld('qp', {
   version: () => ipcRenderer.invoke('app:version'),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
   appInfo: () => ipcRenderer.invoke('app:info'),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  openUpdatePage: () => ipcRenderer.invoke('update:page'),
+  onUpdateProgress: (cb) => {
+    const handler = (_e, data) => cb(data);
+    ipcRenderer.on('update:progress', handler);
+    return () => ipcRenderer.removeListener('update:progress', handler);
+  },
   saveSheet: (payload) => ipcRenderer.invoke('save:sheet', payload),
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: (partial) => ipcRenderer.invoke('config:set', partial),

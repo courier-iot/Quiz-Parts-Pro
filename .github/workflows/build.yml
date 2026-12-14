@@ -18,6 +18,10 @@ jobs:
         with:
           node-version: 20
 
+      - name: Point update checks at this repo
+        shell: bash
+        run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.updateRepo=process.env.GITHUB_REPOSITORY;fs.writeFileSync('package.json',JSON.stringify(p,null,2));"
+
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 

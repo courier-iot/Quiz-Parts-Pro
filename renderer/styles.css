@@ -294,3 +294,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tround { background: #2b2410; color: var(--gold); }
 
 .draft-head { flex-wrap: wrap; }
+
+/* ---------- updates ---------- */
+.update-bar {
+  position: fixed; top: 78px; left: 50%; transform: translateX(-50%); z-index: 150;
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px; max-width: 92vw;
+  background: #1d1a10; border: 1px solid var(--gold); border-radius: 12px; box-shadow: 0 10px 30px #000a;
+}
+.update-bar .small-btn { margin-left: 0; }
+.update-progress { width: 160px; height: 8px; background: var(--bg); border-radius: 999px; overflow: hidden; }
+#updateFill { height: 100%; width: 0; background: linear-gradient(90deg, var(--gold), var(--gold-2)); transition: width .2s; }
+.update-row { display: flex; align-items: center; gap: 12px; margin: 6px 0 4px; }

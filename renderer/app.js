@@ -943,6 +943,8 @@
     $('wikiSize').value = c.wikiSize || 'large';
     $('writeCredits').checked = c.writeCredits !== false;
     $('subfolders').checked = !!c.subfolders;
+    $('autoUpdate').checked = c.autoUpdate !== false;
+    $('updateStatus').textContent = '';
     window.qp.appInfo().then((info) => {
       $('settingsWhere').textContent = info.settingsTravel
         ? 'Portable mode: settings are saved next to the app, so they go with it to other PCs.'
@@ -959,7 +961,8 @@
       tmdbKey: $('tmdbKey').value.trim(),
       wikiSize: $('wikiSize').value,
       writeCredits: $('writeCredits').checked,
-      subfolders: $('subfolders').checked
+      subfolders: $('subfolders').checked,
+      autoUpdate: $('autoUpdate').checked
     });
     $('settings').hidden = true;
     toast('Settings saved.');
@@ -1014,6 +1017,61 @@
     else if (!ts.searched) runSearch(true);
     else updateLoadUi();
     $('results').scrollTop = 0;
+  }
+
+  // ---------- updates ----------
+  function showUpdateBar(info) {
+    $('updateText').textContent = `✨ Quiz Parts Pro v${info.latest} is available (you have v${info.current}).`;
+    $('updateNowBtn').hidden = !info.hasAsset;
+    $('updatePageBtn').hidden = info.hasAsset;
+    $('updateLaterBtn').hidden = false;
+    document.querySelector('.update-progress').hidden = true;
+    $('updateBar').hidden = false;
+  }
+
+  async function checkForUpdates(manual) {
+    if (manual) $('updateStatus').textContent = 'Checking…';
+    let info;
+    try { info = await window.qp.checkUpdate(); } catch { info = { ok: false, error: 'Update check failed.' }; }
+    if (!info.ok) {
+      if (manual) $('updateStatus').textContent = info.error || 'Update check failed.';
+      return;
+    }
+    if (info.available) {
+      if (manual) $('updateStatus').textContent = `v${info.latest} is available.`;
+      showUpdateBar(info);
+    } else if (manual) {
+      $('updateStatus').textContent = `You're up to date (v${info.current}).`;
+    }
+  }
+
+  async function installUpdate() {
+    if (state.saving) { toast('Wait for the current save to finish first.'); return; }
+    const bar = document.querySelector('.update-progress');
+    $('updateNowBtn').hidden = true;
+    $('updateLaterBtn').hidden = true;
+    $('updateText').textContent = 'Downloading update…';
+    bar.hidden = false;
+    $('updateFill').style.width = '0%';
+    const off = window.qp.onUpdateProgress(({ pct }) => {
+      if (pct >= 0) {
+        $('updateFill').style.width = pct + '%';
+        $('updateText').textContent = `Downloading update… ${pct}%`;
+      }
+    });
+    let res;
+    try { res = await window.qp.installUpdate(); } finally { off(); }
+    if (res && res.ok) {
+      $('updateText').textContent = 'Installing. Quiz Parts Pro will reopen in a moment…';
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = true;
+    $('updateText').textContent = (res && res.error) || 'The update failed.';
+    $('updateNowBtn').textContent = 'Try again';
+    $('updateNowBtn').hidden = false;
+    $('updatePageBtn').hidden = false;
+    $('updateLaterBtn').hidden = false;
   }
 
   // ---------- wiring ----------
@@ -1083,7 +1141,13 @@
       else if (!$('settings').hidden) $('settings').hidden = true;
     });
 
+    $('updateNowBtn').addEventListener('click', installUpdate);
+    $('updatePageBtn').addEventListener('click', () => window.qp.openUpdatePage());
+    $('updateLaterBtn').addEventListener('click', () => { $('updateBar').hidden = true; });
+    $('checkUpdateBtn').addEventListener('click', () => checkForUpdates(true));
+
     renderTray();
+    if (state.config.autoUpdate !== false) setTimeout(() => checkForUpdates(false), 2500);
   }
 
   init();

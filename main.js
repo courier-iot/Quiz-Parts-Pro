@@ -3,6 +3,12 @@ const { app, BrowserWindow, ipcMain, dialog, shell, net, Menu, clipboard } = req
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
+const os = require('os');
+const { spawn } = require('child_process');
+const pkg = require('./package.json');
+
+// Filled in by the GitHub Actions build (owner/repo). Empty when running from source.
+const UPDATE_REPO = typeof pkg.updateRepo === 'string' ? pkg.updateRepo.trim() : '';
 
 const UA = `QuizPartsPro/${app.getVersion()} (Windows desktop app; trivia media finder)`;
 const API_HOSTS = new Set(['api.openverse.org', 'commons.wikimedia.org', 'api.themoviedb.org', 'opentdb.com']);
@@ -18,7 +24,8 @@ const DEFAULT_CONFIG = {
   tmdbKey: '',
   wikiSize: 'large',      // 'large' (1280px) or 'original'
   writeCredits: true,
-  subfolders: false
+  subfolders: false,
+  autoUpdate: true
 };
 const appDataConfig = () => path.join(app.getPath('userData'), 'config.json');
 let portableChecked = false;
@@ -310,5 +317,133 @@ ipcMain.handle('save:sheet', async (_e, { folder, html, name }) => {
   } finally {
     if (w && !w.isDestroyed()) w.destroy();
     fsp.unlink(tmp).catch(() => {});
+  }
+});
+
+// ---------- self-update (GitHub releases) ----------
+function cmpVersion(a, b) {
+  const pa = String(a).replace(/^v/i, '').split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  const pb = String(b).replace(/^v/i, '').split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) > (pb[i] || 0)) return 1;
+    if ((pa[i] || 0) < (pb[i] || 0)) return -1;
+  }
+  return 0;
+}
+
+let lastUpdate = null;
+let installing = false;
+
+ipcMain.handle('update:check', async () => {
+  const current = app.getVersion();
+  if (!UPDATE_REPO || !/^[\w.-]+\/[\w.-]+$/.test(UPDATE_REPO)) {
+    return { ok: false, current, error: 'Update checks only work in builds made by GitHub Actions.' };
+  }
+  try {
+    const res = await net.fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, {
+      headers: { 'User-Agent': UA, Accept: 'application/vnd.github+json' }
+    });
+    if (res.status === 404) return { ok: true, available: false, current, latest: current };
+    if (!res.ok) return { ok: false, current, error: `GitHub answered ${res.status}. Try again later.` };
+    const rel = await res.json();
+    const latest = String(rel.tag_name || '').replace(/^v/i, '');
+    const portable = !!process.env.PORTABLE_EXECUTABLE_FILE;
+    const pattern = portable ? /portable.*\.exe$/i : /setup.*\.exe$/i;
+    const asset = (rel.assets || []).find((a) => pattern.test(a.name));
+    const available = !!latest && cmpVersion(latest, current) > 0;
+    lastUpdate = {
+      available,
+      latest,
+      portable,
+      page: rel.html_url || `https://github.com/${UPDATE_REPO}/releases/latest`,
+      assetUrl: asset ? asset.browser_download_url : '',
+      assetName: asset ? asset.name : '',
+      size: asset ? asset.size : 0
+    };
+    return { ok: true, current, latest, available, portable, hasAsset: !!asset, page: lastUpdate.page };
+  } catch (err) {
+    return { ok: false, current, error: 'Could not reach GitHub. Check your internet connection.' };
+  }
+});
+
+ipcMain.handle('update:page', async () => {
+  const url = (lastUpdate && lastUpdate.page) || (UPDATE_REPO ? `https://github.com/${UPDATE_REPO}/releases/latest` : '');
+  if (url) await shell.openExternal(url);
+});
+
+async function downloadWithProgress(url, dest, total, sender) {
+  const res = await net.fetch(url, { headers: { 'User-Agent': UA } });
+  if (!res.ok || !res.body) throw new Error(`Download failed (HTTP ${res.status}).`);
+  const size = Number(res.headers.get('content-length')) || total || 0;
+  const reader = res.body.getReader();
+  const fh = await fsp.open(dest, 'w');
+  let got = 0;
+  let lastPct = -1;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      await fh.write(Buffer.from(value));
+      got += value.length;
+      const pct = size ? Math.floor((got / size) * 100) : -1;
+      if (pct !== lastPct && !sender.isDestroyed()) { lastPct = pct; sender.send('update:progress', { pct }); }
+    }
+  } finally {
+    await fh.close();
+  }
+  if (size && got < size) throw new Error('The download was cut off. Try again.');
+}
+
+ipcMain.handle('update:install', async (e) => {
+  const u = lastUpdate;
+  if (installing) return { ok: false, error: 'Already updating.' };
+  if (!u || !u.available) return { ok: false, error: 'No update is waiting. Check for updates first.' };
+  if (!u.assetUrl) return { ok: false, error: 'This release has no file for your version of the app.', page: u.page };
+  let host = '';
+  try { host = new URL(u.assetUrl).hostname; } catch { /* ignore */ }
+  if (host !== 'github.com') return { ok: false, error: 'Unexpected download location.', page: u.page };
+
+  installing = true;
+  try {
+    if (u.portable) {
+      // Download next to the portable exe, then a small script swaps it in after we close.
+      const target = process.env.PORTABLE_EXECUTABLE_FILE;
+      const fresh = target + '.new';
+      try {
+        await downloadWithProgress(u.assetUrl, fresh, u.size, e.sender);
+      } catch (err) {
+        await fsp.unlink(fresh).catch(() => {});
+        throw new Error(/EACCES|EPERM/.test(String(err && err.code)) || /EACCES|EPERM/.test(String(err && err.message))
+          ? "Can't write next to the app. Move it to a folder you own, or download the update from the release page."
+          : (err.message || String(err)));
+      }
+      const script = path.join(os.tmpdir(), `qpp-update-${Date.now()}.cmd`);
+      const q = (p) => p.replace(/%/g, '%%');
+      await fsp.writeFile(script, [
+        '@echo off',
+        'set tries=0',
+        ':retry',
+        'ping -n 2 127.0.0.1 >nul',
+        `move /y "${q(fresh)}" "${q(target)}" >nul 2>&1`,
+        'if errorlevel 1 (',
+        '  set /a tries+=1',
+        '  if %tries% lss 90 goto retry',
+        '  exit /b 1',
+        ')',
+        `start "" "${q(target)}"`,
+        'del "%~f0"'
+      ].join('\r\n'), 'utf8');
+      spawn('cmd.exe', ['/c', script], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    } else {
+      // Installed copy: run the new installer silently; it reopens the app when done.
+      const dest = path.join(app.getPath('temp'), u.assetName || 'Quiz-Parts-Pro-Setup.exe');
+      await downloadWithProgress(u.assetUrl, dest, u.size, e.sender);
+      spawn(dest, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+    }
+    setTimeout(() => app.quit(), 400);
+    return { ok: true };
+  } catch (err) {
+    installing = false;
+    return { ok: false, error: err.message || String(err), page: u.page };
   }
 });
