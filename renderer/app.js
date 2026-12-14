@@ -3,7 +3,7 @@
   const { PICTURES, SOUNDS, LICENSES, SOURCE_NAMES, SOUND_PROVIDERS } = window.CATALOG;
   const $ = (id) => document.getElementById(id);
 
-  const CATS = { pictures: PICTURES, sounds: SOUNDS };
+  const CATS = { pictures: PICTURES, sounds: SOUNDS, questions: QGen.STYLES };
 
   const state = {
     folder: '',
@@ -58,7 +58,7 @@
 
   function makeTabState(tab) {
     const cat = CATS[tab][0];
-    const container = el('div', tab === 'pictures' ? 'grid' : 'list');
+    const container = el('div', tab === 'pictures' ? 'grid' : tab === 'sounds' ? 'list' : 'qwrap');
     container.hidden = tab !== state.tab;
     $('results').append(container);
     return {
@@ -71,7 +71,8 @@
       searchId: 0,
       loading: false,
       searched: false,
-      notice: ''
+      notice: '',
+      draft: null
     };
   }
 
@@ -85,12 +86,13 @@
     const row = $('filterRow');
     row.innerHTML = '';
 
+    const isQ = state.tab === 'questions';
     const catDd = new SearchDropdown({
-      label: 'Category',
+      label: isQ ? 'Style' : 'Category',
       options: CATS[state.tab].map((c) => ({ id: c.id, name: c.name })),
       value: cat.id,
       noAny: true,
-      placeholder: 'Search categories…',
+      placeholder: isQ ? 'Search styles…' : 'Search categories…',
       onChange: (id) => {
         const next = CATS[state.tab].find((c) => c.id === id);
         ts.sel = { cat: id, filters: defaultFilters(next), source: 'all', license: ts.sel.license, text: '' };
@@ -112,6 +114,13 @@
         onChange: (id) => { ts.sel.filters[flt.id] = id; runSearch(true); }
       });
       row.append(dd.el);
+    }
+
+    $('searchBtn').textContent = isQ ? '✨ Generate' : 'Search';
+    if (isQ) {
+      $('searchText').placeholder = 'Round name (optional)';
+      $('searchText').value = ts.sel.text;
+      return;
     }
 
     row.append(el('div', 'filter-sep'));
@@ -219,6 +228,8 @@
     n.hidden = false;
   }
 
+  function setLoadingText(t) { $('loadingText').textContent = t; }
+
   function updateLoadUi() {
     const ts = T();
     $('loading').hidden = !ts.loading;
@@ -234,6 +245,7 @@
   }
 
   async function runSearch(reset) {
+    if (state.tab === 'questions') { renderDraft(); return; }
     const tab = state.tab;
     const ts = state.tabs[tab];
     const cat = currentCat();
@@ -262,6 +274,7 @@
     }
 
     ts.loading = true;
+    setLoadingText('Searching…');
     updateLoadUi();
 
     let added = 0;
@@ -458,7 +471,7 @@
     $('saveBtn').textContent = state.saving ? 'Saving…' : `💾 Save${state.tray.size ? ' ' + state.tray.size : ''}`;
 
     if (!state.tray.size) {
-      box.append(el('div', 'tray-empty muted', 'Click pictures or sounds to add them here.'));
+      box.append(el('div', 'tray-empty muted', 'Click pictures, sounds or question rounds to add them here.'));
       return;
     }
     for (const it of state.tray.values()) {
@@ -467,7 +480,14 @@
       if (it.status) chip.classList.add('st-' + it.status);
       if (it.error) chip.title = it.error;
 
-      if (it.kind === 'picture') {
+      if (it.kind === 'round') {
+        const st = QGen.styleById(it.style);
+        chip.classList.add('is-round');
+        chip.title = 'Click to edit this round';
+        chip.append(el('div', 'tnote tround', st.icon));
+        chip.addEventListener('click', (e) => { if (!e.target.closest('.tremove')) editRoundFromTray(it.key); });
+        chip.append(el('div', 'tname', `${it.title} (${it.questions.length})`));
+      } else if (it.kind === 'picture') {
         const img = document.createElement('img');
         img.src = it.thumb;
         img.alt = '';
@@ -476,7 +496,7 @@
       } else {
         chip.append(el('div', 'tnote', '♪'));
       }
-      chip.append(el('div', 'tname', it.title));
+      if (it.kind !== 'round') chip.append(el('div', 'tname', it.title));
       const badge = el('div', 'tstatus', it.status === 'saving' ? '…' : it.status === 'done' ? '✓' : it.status === 'error' ? '!' : '');
       chip.append(badge);
       const x = el('button', 'tremove', '×');
@@ -503,52 +523,380 @@
     for (const it of state.tray.values()) { it.status = 'queued'; it.error = ''; }
     renderTray();
 
+    const plain = [...state.tray.values()].filter((it) => it.kind !== 'round');
+    const rounds = [...state.tray.values()].filter((it) => it.kind === 'round');
+    const pad = (i) => String(i + 1).padStart(2, '0');
+
+    const toPayload = (it, key, fileBase) => ({
+      key, kind: it.kind, url: it.url, title: it.title, fileBase: fileBase || it.fileBase || '',
+      creator: it.creator, license: it.license, sourceName: it.sourceName, landing: it.landing, extHint: it.extHint || ''
+    });
+    const media = plain.map((it) => toPayload(it, it.key));
+    for (const r of rounds) {
+      if (r.style !== 'picture' && r.style !== 'sound') continue;
+      r.questions.forEach((q, i) => {
+        if (q.media) media.push(toPayload(q.media, `${r.key}::${i}`, `${r.title || 'Round'} ${pad(i)}`));
+      });
+    }
+
+    const setChip = (key, status, error) => {
+      const chip = document.querySelector(`[data-tray-key="${CSS.escape(key)}"]`);
+      if (!chip) return;
+      chip.className = 'tchip st-' + status + (chip.classList.contains('is-round') ? ' is-round' : '');
+      chip.title = error || '';
+      chip.querySelector('.tstatus').textContent = status === 'saving' ? '…' : status === 'done' ? '✓' : status === 'error' ? '!' : '';
+    };
+    rounds.forEach((r) => { r.status = 'saving'; setChip(r.key, 'saving'); });
+
     const off = window.qp.onSaveProgress(({ key, status, error }) => {
       const it = state.tray.get(key);
       if (!it) return;
       it.status = status;
       it.error = error || '';
-      const chip = document.querySelector(`[data-tray-key="${CSS.escape(key)}"]`);
-      if (chip) {
-        chip.className = 'tchip st-' + status;
-        chip.title = error || '';
-        chip.querySelector('.tstatus').textContent = status === 'saving' ? '…' : status === 'done' ? '✓' : status === 'error' ? '!' : '';
-      }
+      setChip(key, status, error);
     });
 
-    const items = [...state.tray.values()].map((it) => ({
-      key: it.key, kind: it.kind, url: it.url, title: it.title, fileBase: it.fileBase || '',
-      creator: it.creator, license: it.license, sourceName: it.sourceName, landing: it.landing, extHint: it.extHint || ''
-    }));
-
-    let res;
+    let res = { ok: true, results: [] };
+    let sheet = null;
     try {
-      res = await window.qp.saveItems({
-        folder: state.folder,
-        items,
-        options: { writeCredits: state.config.writeCredits !== false, subfolders: !!state.config.subfolders }
-      });
+      if (media.length) {
+        res = await window.qp.saveItems({
+          folder: state.folder,
+          items: media,
+          options: { writeCredits: state.config.writeCredits !== false, subfolders: !!state.config.subfolders }
+        });
+      }
+      if (res && res.ok && rounds.length) {
+        const byKey = new Map(res.results.map((r) => [r.key, r]));
+        const sheetRounds = rounds.map((r) => ({
+          ...r,
+          questions: r.questions.map((q, i) => {
+            const m = byKey.get(`${r.key}::${i}`);
+            return m ? { ...q, fileName: m.ok ? m.file : 'download failed' } : q;
+          })
+        }));
+        sheet = await window.qp.saveSheet({
+          folder: state.folder,
+          html: QGen.buildSheet(sheetRounds),
+          name: `Host Sheet ${new Date().toISOString().slice(0, 10)}`
+        });
+      }
     } finally {
       off();
       state.saving = false;
     }
 
     if (!res || !res.ok) {
+      for (const it of state.tray.values()) it.status = '';
       toast((res && res.error) || 'Saving failed.');
       renderTray();
       return;
     }
-    const ok = res.results.filter((r) => r.ok);
-    const bad = res.results.filter((r) => !r.ok);
+
+    const plainResults = res.results.filter((r) => !r.key.includes('::'));
+    const roundMediaFails = res.results.filter((r) => r.key.includes('::') && !r.ok).length;
+    const ok = plainResults.filter((r) => r.ok);
+    const bad = plainResults.filter((r) => !r.ok);
     for (const r of ok) { state.tray.delete(r.key); syncSelected(r.key); }
     for (const r of bad) { const it = state.tray.get(r.key); if (it) { it.status = 'error'; it.error = r.error; } }
+
+    let sheetMsg = '';
+    if (rounds.length) {
+      if (sheet && sheet.ok) {
+        rounds.forEach((r) => state.tray.delete(r.key));
+        sheetMsg = ` Host sheet saved as ${sheet.file}.`;
+      } else {
+        rounds.forEach((r) => { r.status = 'error'; r.error = (sheet && sheet.error) || 'Host sheet failed'; });
+        sheetMsg = ` The host sheet failed${sheet && sheet.error ? ': ' + sheet.error : ''}.`;
+      }
+    }
     renderTray();
 
-    const msg = bad.length
-      ? `Saved ${ok.length} of ${res.results.length}. ${bad.length} failed — they're still in the tray (hover for why).`
-      : `Saved ${ok.length} file${ok.length === 1 ? '' : 's'} to ${shortPath(state.folder)}.`;
-    toast(msg, { label: 'Open folder', run: () => window.qp.openFolder(state.folder) });
+    const total = plainResults.length;
+    let msg = total ? `Saved ${ok.length} of ${total} file${total === 1 ? '' : 's'}.` : 'Saved.';
+    if (bad.length) msg += ` ${bad.length} failed and are still in the tray (hover to see why).`;
+    if (roundMediaFails) msg += ` ${roundMediaFails} round file${roundMediaFails === 1 ? '' : 's'} could not download.`;
+    toast(msg + sheetMsg, { label: 'Open folder', run: () => window.qp.openFolder(state.folder) });
   }
+
+  // ---------- questions ----------
+  function defaultRoundTitle(st, o) {
+    const pick = (fid) => {
+      const f = st.filters.find((x) => x.id === fid);
+      const opt = f && f.options.find((x) => x.id === o[fid]);
+      return opt ? opt.name : '';
+    };
+    switch (st.id) {
+      case 'trivia': return `${pick('category') || 'Mixed'} Trivia`;
+      case 'feud': return `Family Feud${pick('category') ? ': ' + pick('category') : ''}`;
+      case 'jeopardy': return 'Jeopardy Board';
+      case 'blank': return `Fill in the Blank${pick('category') ? ': ' + pick('category') : ''}`;
+      case 'picture': return 'Picture Round';
+      case 'sound': return 'Sound Round';
+      default: return st.name;
+    }
+  }
+
+  async function generateRound() {
+    const ts = state.tabs.questions;
+    if (ts.loading) return;
+    const st = QGen.styleById(ts.sel.cat);
+    const o = { ...ts.sel.filters };
+    let questions = null;
+
+    if (st.id === 'picture' || st.id === 'sound') {
+      const kind = st.id === 'picture' ? 'picture' : 'sound';
+      const items = [...state.tray.values()].filter((i) => i.kind === kind);
+      if (!items.length) {
+        toast(`Add some ${kind === 'picture' ? 'pictures' : 'sounds'} to the tray first, then come back and press Generate.`);
+        return;
+      }
+      questions = QGen.mediaRound(items, o.prompt, st.id === 'picture' ? 'Picture' : 'Sound');
+    } else {
+      ts.loading = true;
+      setLoadingText(st.id === 'jeopardy' ? 'Building board…' : 'Generating…');
+      updateLoadUi();
+      try {
+        if (st.id === 'trivia') questions = await QGen.trivia(o);
+        else if (st.id === 'feud') questions = QGen.feud(o);
+        else if (st.id === 'jeopardy') questions = await QGen.jeopardy(o, setLoadingText);
+        else if (st.id === 'blank') questions = QGen.blank(o);
+      } catch (e) {
+        toast(e.message || 'Could not generate questions.');
+      } finally {
+        ts.loading = false;
+        updateLoadUi();
+      }
+      if (!questions) return;
+      if (!questions.length) { toast('No questions matched. Try other options.'); return; }
+    }
+
+    ts.draft = {
+      key: 'round-' + QGen.uid(),
+      kind: 'round',
+      style: st.id,
+      title: (ts.sel.text || '').trim() || defaultRoundTitle(st, o),
+      questions
+    };
+    renderDraft();
+    $('results').scrollTop = 0;
+  }
+
+  function autoRows(ta) {
+    ta.rows = Math.max(1, Math.min(6, Math.ceil(ta.value.length / 90)));
+  }
+
+  function textInput(value, cls, onInput, placeholder) {
+    const i = document.createElement('input');
+    i.type = 'text';
+    i.className = cls || 'qinput';
+    i.value = value ?? '';
+    if (placeholder) i.placeholder = placeholder;
+    i.addEventListener('input', () => onInput(i.value));
+    return i;
+  }
+
+  function questionCard(d, q, idx) {
+    const card = el('div', 'qcard');
+    const head = el('div', 'qhead');
+    if (d.style === 'jeopardy') head.append(el('span', 'qnum jv', `$${q.value}`));
+    else head.append(el('span', 'qnum', String(idx + 1)));
+    if (q.category && d.style !== 'jeopardy') head.append(el('span', 'qtag', q.category + (q.difficulty ? ` · ${q.difficulty}` : '')));
+    const del = el('button', 'qdel', '×');
+    del.title = 'Remove question';
+    del.addEventListener('click', () => { d.questions.splice(idx, 1); renderDraft(); });
+    head.append(del);
+    card.append(head);
+
+    const body = el('div', 'qbody');
+    if (d.style === 'picture' && q.media) {
+      const img = document.createElement('img');
+      img.className = 'qthumb';
+      img.src = q.media.thumb;
+      img.referrerPolicy = 'no-referrer';
+      img.alt = '';
+      body.append(img);
+    }
+    if (d.style === 'sound' && q.media) {
+      const play = el('button', 'play-btn', '▶');
+      play.dataset.key = q.media.key;
+      play.addEventListener('click', () => togglePlay(q.media));
+      body.append(play);
+    }
+
+    const main = el('div', 'qmain');
+    const ta = document.createElement('textarea');
+    ta.className = 'qtext';
+    ta.value = q.q;
+    autoRows(ta);
+    ta.addEventListener('input', () => { q.q = ta.value; autoRows(ta); });
+    main.append(ta);
+
+    if (d.style === 'trivia') {
+      const ch = el('div', 'choices');
+      const name = 'c-' + q.id;
+      q.choices.forEach((c, ci) => {
+        const row = el('label', 'choice' + (c === q.answer ? ' is-correct' : ''));
+        const r = document.createElement('input');
+        r.type = 'radio';
+        r.name = name;
+        r.checked = c === q.answer;
+        r.title = 'Mark as the correct answer';
+        r.addEventListener('change', () => { q.answer = q.choices[ci]; renderDraft(); });
+        row.append(r);
+        if (q.type === 'tf') row.append(el('span', null, c));
+        else {
+          row.append(textInput(c, 'qinput', (v) => {
+            const wasAnswer = q.choices[ci] === q.answer;
+            q.choices[ci] = v;
+            if (wasAnswer) q.answer = v;
+          }));
+        }
+        ch.append(row);
+      });
+      main.append(ch);
+    } else if (d.style === 'feud') {
+      const tbl = el('div', 'feud-rows');
+      q.answers.forEach((a, ai) => {
+        const row = el('div', 'feud-row');
+        row.append(el('span', 'fnum', String(ai + 1)));
+        row.append(textInput(a.text, 'qinput', (v) => { a.text = v; }, 'Answer'));
+        const pts = document.createElement('input');
+        pts.type = 'number';
+        pts.min = '0';
+        pts.max = '100';
+        pts.className = 'qpts';
+        pts.value = a.pts;
+        pts.addEventListener('input', () => { a.pts = Number(pts.value) || 0; updateTotal(); });
+        row.append(pts);
+        const x = el('button', 'qdel small', '×');
+        x.title = 'Remove answer';
+        x.addEventListener('click', () => { q.answers.splice(ai, 1); renderDraft(); });
+        row.append(x);
+        tbl.append(row);
+      });
+      const foot = el('div', 'feud-foot');
+      const total = el('span', 'muted small');
+      const updateTotal = () => { total.textContent = `${q.answers.length} answers · ${q.answers.reduce((s, a) => s + (Number(a.pts) || 0), 0)} points total`; };
+      updateTotal();
+      const addA = el('button', 'btn small-btn', '＋ Answer');
+      addA.disabled = q.answers.length >= 10;
+      addA.addEventListener('click', () => { q.answers.push({ text: '', pts: 2 }); renderDraft(); });
+      const reroll = el('button', 'btn small-btn', '🎲 Re-roll points');
+      reroll.addEventListener('click', () => {
+        const pts = QGen.randomPoints(q.answers.length);
+        q.answers.forEach((a, i) => { a.pts = pts[i]; });
+        renderDraft();
+      });
+      foot.append(total, addA, reroll);
+      main.append(tbl, foot);
+    } else if (d.style === 'jeopardy') {
+      const row = el('div', 'arow');
+      row.append(el('span', 'alabel', 'Response: What is'));
+      row.append(textInput(q.answer, 'qinput', (v) => { q.answer = v; }));
+      main.append(row);
+    } else {
+      const row = el('div', 'arow');
+      row.append(el('span', 'alabel', 'Answer'));
+      row.append(textInput(q.answer, 'qinput', (v) => { q.answer = v; }));
+      main.append(row);
+    }
+
+    body.append(main);
+    card.append(body);
+    return card;
+  }
+
+  function renderDraft() {
+    const ts = state.tabs.questions;
+    if (!ts) return;
+    const c = ts.container;
+    c.innerHTML = '';
+    const st = QGen.styleById(ts.sel.cat);
+    if (state.tab === 'questions') setNotice(st.hint);
+    const d = ts.draft;
+
+    if (!d) {
+      const box = el('div', 'empty-state');
+      box.append(el('div', 'empty-icon', st.icon), el('div', null, 'Pick a style and options above, then press Generate.'));
+      c.append(box);
+      return;
+    }
+
+    const dst = QGen.styleById(d.style);
+    const head = el('div', 'draft-head');
+    head.append(el('span', 'draft-icon', dst.icon));
+    head.append(textInput(d.title, 'draft-title', (v) => { d.title = v; }, 'Round name'));
+    head.append(el('span', 'muted', `${d.questions.length} ${d.style === 'jeopardy' ? 'clues' : 'questions'}`));
+    if (d.style !== 'jeopardy') {
+      const sh = el('button', 'btn', '🔀 Shuffle');
+      sh.addEventListener('click', () => { d.questions = QGen.shuffle(d.questions); renderDraft(); });
+      head.append(sh);
+    }
+    const discard = el('button', 'btn', 'Discard');
+    discard.addEventListener('click', () => { ts.draft = null; renderDraft(); });
+    const add = el('button', 'btn primary', '＋ Add round to tray');
+    add.addEventListener('click', addDraftToTray);
+    head.append(discard, add);
+    c.append(head);
+
+    if (d.style === 'jeopardy') {
+      const cats = [];
+      for (const q of d.questions) if (!cats.includes(q.category)) cats.push(q.category);
+      for (const cat of cats) {
+        const group = el('div', 'jgroup');
+        const gh = el('div', 'jhead');
+        gh.append(el('span', 'alabel', 'Category'));
+        gh.append(textInput(cat, 'qinput jcat', (v) => {
+          d.questions.forEach((q) => { if (q.category === cat || q._catRef === cat) { q.category = v; q._catRef = cat; } });
+        }));
+        group.append(gh);
+        d.questions.forEach((q, i) => { if (q.category === cat) group.append(questionCard(d, q, i)); });
+        c.append(group);
+      }
+    } else {
+      const list = el('div', 'qlist');
+      d.questions.forEach((q, i) => list.append(questionCard(d, q, i)));
+      c.append(list);
+    }
+  }
+
+  function addDraftToTray() {
+    const ts = state.tabs.questions;
+    const d = ts.draft;
+    if (!d) return;
+    if (!d.questions.length) { toast('This round has no questions.'); return; }
+    d.questions.forEach((q) => { delete q._catRef; });
+    if (d.style === 'picture' || d.style === 'sound') {
+      for (const q of d.questions) {
+        if (q.media && state.tray.has(q.media.key)) { state.tray.delete(q.media.key); syncSelected(q.media.key); }
+      }
+    }
+    state.tray.set(d.key, { ...d, status: '', error: '' });
+    ts.draft = null;
+    renderDraft();
+    renderTray();
+    toast(`"${d.title}" added to the tray. Press Save to make the host sheet.`);
+  }
+
+  function editRoundFromTray(key) {
+    if (state.saving) return;
+    const r = state.tray.get(key);
+    if (!r) return;
+    const ts = state.tabs.questions;
+    let moved = false;
+    if (ts.draft && ts.draft.questions.length) {
+      state.tray.set(ts.draft.key, { ...ts.draft, status: '', error: '' });
+      moved = true;
+    }
+    state.tray.delete(key);
+    ts.draft = { ...r, status: '', error: '' };
+    renderTray();
+    if (state.tab !== 'questions') switchTab('questions');
+    else renderDraft();
+    if (moved) toast('Your previous draft was moved to the tray.');
+  }
+
 
   // ---------- lightbox ----------
   let lightboxItem = null;
@@ -575,6 +923,13 @@
     $('wikiSize').value = c.wikiSize || 'large';
     $('writeCredits').checked = c.writeCredits !== false;
     $('subfolders').checked = !!c.subfolders;
+    window.qp.appInfo().then((info) => {
+      $('settingsWhere').textContent = info.settingsTravel
+        ? 'Portable mode: settings are saved next to the app, so they go with it to other PCs.'
+        : info.portable
+          ? "Portable mode, but this folder can't be written to, so settings are saved on this PC."
+          : 'Settings are saved in your Windows user folder.';
+    }).catch(() => {});
     $('settings').hidden = false;
   }
 
@@ -620,6 +975,7 @@
     if (!state.tabs.pictures) {
       state.tabs.pictures = makeTabState('pictures');
       state.tabs.sounds = makeTabState('sounds');
+      state.tabs.questions = makeTabState('questions');
       buildFilterBar();
       runSearch(true);
     }
@@ -634,7 +990,8 @@
     buildFilterBar();
     const ts = T();
     setNotice(ts.notice, ts.notice.includes('Settings') ? { label: 'Open Settings', run: openSettings } : null);
-    if (!ts.searched) runSearch(true);
+    if (tab === 'questions') { renderDraft(); updateLoadUi(); }
+    else if (!ts.searched) runSearch(true);
     else updateLoadUi();
     $('results').scrollTop = 0;
   }
@@ -659,10 +1016,12 @@
     $('searchForm').addEventListener('submit', (e) => {
       e.preventDefault();
       T().sel.text = $('searchText').value;
-      runSearch(true);
+      if (state.tab === 'questions') generateRound();
+      else runSearch(true);
     });
     $('searchText').addEventListener('search', () => {
       // Fires when the little "x" clears the box.
+      if (state.tab === 'questions') { T().sel.text = ''; return; }
       if (!$('searchText').value && T().sel.text) { T().sel.text = ''; runSearch(true); }
     });
 

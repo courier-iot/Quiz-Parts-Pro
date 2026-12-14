@@ -34,6 +34,7 @@
       <nav class="tabs" role="tablist">
         <button class="tab is-active" data-tab="pictures" role="tab">🖼️ Pictures</button>
         <button class="tab" data-tab="sounds" role="tab">🎵 Sounds</button>
+        <button class="tab" data-tab="questions" role="tab">📝 Questions</button>
       </nav>
       <div class="top-actions">
         <button id="folderChip" class="chip" title="Change save folder">📁 <span id="folderChipText"></span></button>
@@ -45,7 +46,7 @@
       <div id="filterRow" class="filter-row"></div>
       <form id="searchForm" class="search-row">
         <input id="searchText" type="search" placeholder="Search…" autocomplete="off">
-        <button class="btn primary" type="submit">Search</button>
+        <button id="searchBtn" class="btn primary" type="submit">Search</button>
       </form>
     </div>
 
@@ -55,7 +56,7 @@
 
     <div class="loadmore-wrap">
       <button id="loadMoreBtn" class="btn" hidden>Load more</button>
-      <div id="loading" class="loading" hidden><span class="spinner"></span> Searching…</div>
+      <div id="loading" class="loading" hidden><span class="spinner"></span> <span id="loadingText">Searching…</span></div>
     </div>
 
     <!-- Selection tray -->
@@ -65,7 +66,7 @@
         <button id="clearTrayBtn" class="link-btn" type="button">Clear</button>
       </div>
       <div id="trayItems" class="tray-items">
-        <div class="tray-empty muted">Click pictures or sounds to add them here.</div>
+        <div class="tray-empty muted">Click pictures, sounds or question rounds to add them here.</div>
       </div>
       <button id="saveBtn" class="btn primary save-btn" disabled>💾 Save</button>
     </footer>
@@ -115,7 +116,8 @@
       <label class="checkrow"><input id="subfolders" type="checkbox"> Put files in "Pictures" and "Sounds" subfolders</label>
 
       <div class="about muted small">
-        <p>Pictures: Openverse, Wikimedia Commons, TMDB. Sounds: Openverse.</p>
+        <p id="settingsWhere"></p>
+        <p>Pictures: Openverse, Wikimedia Commons, TMDB. Sounds: Openverse. Questions: Open Trivia DB (CC BY-SA 4.0) and built-in packs.</p>
         <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
         <p>Movie and TV images are copyrighted by their owners — fine for a private game night, ask before using them publicly.</p>
         <p id="versionText"></p>
@@ -133,6 +135,8 @@
   <script src="catalog.js"></script>
   <script src="dropdown.js"></script>
   <script src="sources.js"></script>
+  <script src="packs.js"></script>
+  <script src="questions.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

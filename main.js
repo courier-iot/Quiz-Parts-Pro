@@ -5,13 +5,14 @@ const fs = require('fs');
 const fsp = fs.promises;
 
 const UA = `QuizPartsPro/${app.getVersion()} (Windows desktop app; trivia media finder)`;
-const API_HOSTS = new Set(['api.openverse.org', 'commons.wikimedia.org', 'api.themoviedb.org']);
+const API_HOSTS = new Set(['api.openverse.org', 'commons.wikimedia.org', 'api.themoviedb.org', 'opentdb.com']);
 const MAX_DOWNLOAD_BYTES = 250 * 1024 * 1024;
 
 let win = null;
 
 // ---------- config ----------
-const configPath = () => path.join(app.getPath('userData'), 'config.json');
+// The installed app keeps settings in AppData. The portable exe keeps them in a file
+// next to itself, so they travel with it, unless that folder can't be written to.
 const DEFAULT_CONFIG = {
   lastFolder: '',
   tmdbKey: '',
@@ -19,13 +20,44 @@ const DEFAULT_CONFIG = {
   writeCredits: true,
   subfolders: false
 };
-function readConfig() {
-  try { return { ...DEFAULT_CONFIG, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) }; }
-  catch { return { ...DEFAULT_CONFIG }; }
+const appDataConfig = () => path.join(app.getPath('userData'), 'config.json');
+let portableChecked = false;
+let portableFile = null;
+
+function portableConfigPath() {
+  if (portableChecked) return portableFile;
+  portableChecked = true;
+  const dir = process.env.PORTABLE_EXECUTABLE_DIR;
+  if (!dir) return null;
+  // Really try writing: on Windows, access() can say yes for folders like Program Files.
+  const probe = path.join(dir, `.qpp-write-test-${process.pid}`);
+  try {
+    fs.writeFileSync(probe, 'ok');
+    fs.unlinkSync(probe);
+    portableFile = path.join(dir, 'Quiz Parts Pro settings.json');
+  } catch {
+    portableFile = null;
+  }
+  return portableFile;
 }
+
+function readConfig() {
+  const pf = portableConfigPath();
+  const tryRead = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } };
+  // A new portable copy starts from this PC's settings if it has no file of its own yet.
+  const data = (pf && tryRead(pf)) || tryRead(appDataConfig()) || {};
+  return { ...DEFAULT_CONFIG, ...data };
+}
+
 function writeConfig(cfg) {
-  fs.mkdirSync(path.dirname(configPath()), { recursive: true });
-  fs.writeFileSync(configPath(), JSON.stringify(cfg, null, 2));
+  const json = JSON.stringify(cfg, null, 2);
+  const pf = portableConfigPath();
+  if (pf) {
+    try { fs.writeFileSync(pf, json); return; }
+    catch { portableFile = null; } // folder became read-only; fall back to AppData
+  }
+  fs.mkdirSync(path.dirname(appDataConfig()), { recursive: true });
+  fs.writeFileSync(appDataConfig(), json);
 }
 
 // ---------- window ----------
@@ -111,6 +143,15 @@ async function isWritableDir(p) {
 
 // ---------- IPC ----------
 ipcMain.handle('app:version', () => app.getVersion());
+ipcMain.handle('app:info', () => {
+  const pf = portableConfigPath();
+  return {
+    version: app.getVersion(),
+    portable: !!process.env.PORTABLE_EXECUTABLE_DIR,
+    settingsTravel: !!pf,
+    settingsFile: pf || appDataConfig()
+  };
+});
 
 ipcMain.handle('config:get', () => readConfig());
 ipcMain.handle('config:set', (_e, partial) => {
@@ -224,4 +265,32 @@ ipcMain.handle('save:items', async (e, { folder, items, options }) => {
   }
 
   return { ok: true, results };
+});
+
+// Turn the host sheet HTML into a PDF in the save folder.
+ipcMain.handle('save:sheet', async (_e, { folder, html, name }) => {
+  if (!(await isWritableDir(folder))) return { ok: false, error: 'The save folder is missing or not writable.' };
+  const tmp = path.join(app.getPath('temp'), `qpp-sheet-${Date.now()}.html`);
+  let w = null;
+  try {
+    await fsp.writeFile(tmp, html, 'utf8');
+    w = new BrowserWindow({
+      show: false,
+      webPreferences: { sandbox: true, javascript: false, contextIsolation: true, nodeIntegration: false }
+    });
+    await w.loadFile(tmp);
+    const pdf = await w.webContents.printToPDF({
+      printBackground: true,
+      pageSize: 'Letter',
+      margins: { top: 0.5, bottom: 0.5, left: 0.6, right: 0.6 }
+    });
+    const target = await uniquePath(folder, sanitizeName(name || 'Host Sheet'), '.pdf');
+    await fsp.writeFile(target, pdf);
+    return { ok: true, file: path.relative(folder, target) };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  } finally {
+    if (w && !w.isDestroyed()) w.destroy();
+    fsp.unlink(tmp).catch(() => {});
+  }
 });
