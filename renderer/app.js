@@ -428,6 +428,12 @@
     );
 
     card.append(th, check, zoom, meta);
+    if (it.kind === 'picture') {
+      const edit = el('button', 'zoom edit-btn', '✏');
+      edit.title = 'Crop, blur or pixelate';
+      edit.addEventListener('click', (e) => { e.stopPropagation(); openEditor(it); });
+      card.append(edit);
+    }
     card.addEventListener('click', () => toggleTray(it));
     return card;
   }
@@ -485,13 +491,16 @@
     const dur = el('div', 'dur', fmtDuration(it.duration));
     const lic = el('span', 'lic', it.license);
 
+    const trimBtn = el('button', 'btn trim-btn', '✂ Trim');
+    trimBtn.title = 'Cut a short part of this sound, with fades';
+    trimBtn.addEventListener('click', (e) => { e.stopPropagation(); openTrimmer(it); });
     const src = el('button', 'link-btn', 'Source ↗');
     src.addEventListener('click', (e) => { e.stopPropagation(); if (it.landing) window.qp.openExternal(it.landing); });
 
     const add = el('button', 'btn add-btn', state.tray.has(it.key) ? '✓ Added' : '＋ Add');
     add.addEventListener('click', (e) => { e.stopPropagation(); toggleTray(it); });
 
-    row.append(play, info, dur, lic, src, add);
+    row.append(play, info, dur, lic, trimBtn, src, add);
     row.addEventListener('click', () => toggleTray(it));
     return row;
   }
@@ -542,6 +551,11 @@
         chip.addEventListener('click', (e) => { if (!e.target.closest('.tremove')) editRoundFromTray(it.key); });
         chip.append(el('div', 'tname', `${it.title} (${it.questions.length})`));
       } else if (VISUAL_KINDS.has(it.kind) && it.thumb) {
+        if (it.kind === 'picture') {
+          chip.classList.add('is-clickable');
+          chip.title = 'Click to crop, blur or pixelate';
+          chip.addEventListener('click', (e) => { if (!e.target.closest('.tremove') && !state.saving) openEditor(it); });
+        }
         const img = document.createElement('img');
         img.src = it.thumb;
         img.alt = '';
@@ -551,6 +565,9 @@
         chip.append(el('div', 'tnote tclip', '🎬'));
       } else {
         chip.append(el('div', 'tnote', '♪'));
+        chip.classList.add('is-clickable');
+        chip.title = 'Click to trim this sound';
+        chip.addEventListener('click', (e) => { if (!e.target.closest('.tremove') && !state.saving) openTrimmer(it); });
       }
       if (it.kind !== 'round') chip.append(el('div', 'tname', it.title));
       const badge = el('div', 'tstatus', it.status === 'saving' ? '…' : it.status === 'done' ? '✓' : it.status === 'error' ? '!' : '');
@@ -1029,6 +1046,7 @@
     $('lightboxTitle').textContent = it.title;
     $('lightboxMeta').textContent = [it.creator, it.sourceName, it.license].filter(Boolean).join(' · ');
     $('lightboxToggle').textContent = state.tray.has(it.key) ? 'Remove' : 'Add';
+    $('lightboxEdit').hidden = it.kind !== 'picture';
     $('lightbox').hidden = false;
   }
   function closeLightbox() {
@@ -1089,8 +1107,10 @@
   function setFolder(p) {
     state.folder = p;
     $('folderChipText').textContent = shortPath(p);
-    $('folderChip').title = `Saving to ${p} — click to change`;
-    window.qp.setConfig({ lastFolder: p }).then((c) => { state.config = c; });
+    $('folderChip').title = `Saving to ${p}. Click to switch folders.`;
+    const recent = [p, ...recentFolders().filter((x) => x !== p)].slice(0, 10);
+    state.config = { ...state.config, lastFolder: p, recentFolders: recent };
+    window.qp.setConfig({ lastFolder: p, recentFolders: recent }).then((c) => { state.config = c; });
   }
 
   async function pickFolder(fromStart) {
@@ -1460,6 +1480,573 @@
     }
   }
 
+  // ---------- recent folders ----------
+  function recentFolders() {
+    return Array.isArray(state.config.recentFolders) ? state.config.recentFolders.filter(Boolean) : [];
+  }
+
+  async function renderRecentOnStart() {
+    const box = $('recentFolders');
+    const last = state.config.lastFolder;
+    const list = [];
+    for (const p of recentFolders()) {
+      if (p !== last && (await window.qp.checkFolder(p))) list.push(p);
+    }
+    box.innerHTML = '';
+    if (!list.length) { box.hidden = true; return; }
+    box.append(el('div', 'muted small', 'Recent folders'));
+    for (const p of list.slice(0, 6)) {
+      const b = el('button', 'recent-btn', '');
+      b.append(el('span', 'recent-name', p.split(/[\\/]/).filter(Boolean).pop() || p), el('span', 'recent-path', p));
+      b.title = p;
+      b.addEventListener('click', () => { setFolder(p); enterMain(); });
+      box.append(b);
+    }
+    box.hidden = false;
+  }
+
+  function closeFolderMenu() { $('folderMenu').hidden = true; }
+
+  async function openFolderMenu() {
+    const m = $('folderMenu');
+    if (!m.hidden) { closeFolderMenu(); return; }
+    m.innerHTML = '';
+    m.append(el('div', 'fm-title', 'Save to'));
+    const list = recentFolders().slice(0, 8);
+    for (const p of list) {
+      const ok = await window.qp.checkFolder(p);
+      const b = el('button', 'fm-item' + (p === state.folder ? ' is-current' : ''), '');
+      b.append(el('span', 'fm-check', p === state.folder ? '✓' : ''), el('span', 'fm-name', p.split(/[\\/]/).filter(Boolean).pop() || p), el('span', 'fm-path', ok ? p : `${p} (missing)`));
+      b.title = p;
+      b.disabled = !ok;
+      b.addEventListener('click', () => { setFolder(p); closeFolderMenu(); toast(`Now saving to ${shortPath(p)}.`); });
+      m.append(b);
+    }
+    m.append(el('div', 'fm-sep'));
+    const choose = el('button', 'fm-item', '📁 Choose another folder…');
+    choose.addEventListener('click', () => { closeFolderMenu(); pickFolder(false); });
+    const open = el('button', 'fm-item', '↗ Open the current folder');
+    open.addEventListener('click', () => { closeFolderMenu(); window.qp.openFolder(state.folder); });
+    m.append(choose, open);
+    m.hidden = false;
+  }
+
+  // ---------- add your own files ----------
+  function ownItem(r) {
+    const base = {
+      key: 'file-' + QGen.uid(), kind: r.kind, title: r.name, fileBase: r.name,
+      creator: 'You', license: 'Your own file', licenseCode: 'own', sourceName: 'Your file', landing: '',
+      localPath: r.path, url: '', extHint: r.ext || ''
+    };
+    if (r.kind === 'sound') return { ...base, thumb: '', preview: r.url, duration: null };
+    return { ...base, thumb: r.url, preview: r.url };
+  }
+
+  function openVideoInClipMaker(v) {
+    const ts = state.tabs.gifs;
+    const cat = GIFS.find((c) => c.clipMaker);
+    ts.sel = { cat: cat.id, filters: defaultFilters(cat), source: 'all', license: 'any', rating: ts.sel.rating, text: '' };
+    const cs = clipState();
+    cs.path = v.path; cs.url = v.url; cs.name = v.name; cs.start = 0; cs.end = 5; cs.duration = 0;
+    clipVideoEl(cs).src = v.url;
+    if (state.tab !== 'gifs') switchTab('gifs');
+    else { buildFilterBar(); renderClipMaker(); }
+  }
+
+  function handleImported(results) {
+    if (!results || !results.length) return;
+    let added = 0;
+    const videos = [];
+    const failed = [];
+    for (const r of results) {
+      if (!r.ok) { failed.push(`${r.name}: ${r.error}`); continue; }
+      if (r.kind === 'video') { videos.push(r); continue; }
+      const it = ownItem(r);
+      state.tray.set(it.key, { ...it, status: '' });
+      added++;
+    }
+    renderTray();
+    const parts = [];
+    if (added) parts.push(`Added ${added} file${added === 1 ? '' : 's'} to the tray.`);
+    if (videos.length) {
+      openVideoInClipMaker(videos[0]);
+      parts.push(videos.length > 1 ? `Opened ${videos[0].name} in the clip maker. Add the other videos one at a time.` : `Opened ${videos[0].name} in the clip maker.`);
+    }
+    if (failed.length) {
+      parts.push(`${failed.length} couldn't be added.`);
+      logProblem('WARN', 'Some files could not be added', failed.join('\n'));
+    }
+    toast(parts.join(' '));
+  }
+
+  async function addFiles() {
+    if (state.saving) return;
+    handleImported(await window.qp.chooseFiles());
+  }
+
+  function setupDragDrop() {
+    let depth = 0;
+    const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+    const active = () => !$('mainScreen').hidden && !state.saving;
+    document.addEventListener('dragenter', (e) => {
+      if (!hasFiles(e) || !active()) return;
+      e.preventDefault();
+      depth++;
+      $('dropOverlay').hidden = false;
+    });
+    document.addEventListener('dragover', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = active() ? 'copy' : 'none';
+    });
+    document.addEventListener('dragleave', (e) => {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) $('dropOverlay').hidden = true;
+    });
+    document.addEventListener('drop', async (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      $('dropOverlay').hidden = true;
+      if (!active()) return;
+      const paths = Array.from(e.dataTransfer.files || []).map((f) => window.qp.pathForFile(f)).filter(Boolean);
+      if (!paths.length) { toast("Couldn't read those files. Try ＋ Add files instead."); return; }
+      handleImported(await window.qp.importFiles(paths));
+    });
+  }
+
+  // ---------- sound trimmer ----------
+  const trim = { item: null, path: '', start: 0, end: 0, dur: 0, stopAt: null, busy: false };
+
+  function trimFields() {
+    const s = $('trimStart');
+    const e = $('trimEnd');
+    if (document.activeElement !== s) s.value = fmtTime(trim.start);
+    if (document.activeElement !== e) e.value = fmtTime(trim.end);
+    const d = trim.end - trim.start;
+    $('trimLen').textContent = d > 0 ? `Length: ${d.toFixed(1)} s` : 'End must be after start';
+    $('trimLen').classList.toggle('bad', !(d > 0));
+  }
+
+  async function openTrimmer(it) {
+    if (trim.busy) return;
+    stopAudio();
+    trim.item = it;
+    trim.path = '';
+    trim.start = 0;
+    trim.end = 10;
+    trim.dur = 0;
+    const a = $('trimAudio');
+    a.pause();
+    a.removeAttribute('src');
+    $('trimTitle').textContent = `${it.title}${it.creator ? ' · ' + it.creator : ''}`;
+    $('trimName').value = `${it.title} (trimmed)`.slice(0, 80);
+    $('trimStatus').textContent = 'Getting the sound ready…';
+    $('trimMake').disabled = true;
+    trimFields();
+    $('trimModal').hidden = false;
+    const res = await window.qp.prepareAudio({ url: it.localPath ? '' : it.url, localPath: it.localPath || '', name: it.title });
+    if (trim.item !== it) return;
+    if (!res.ok) {
+      $('trimStatus').textContent = `Couldn't load this sound: ${res.error}`;
+      logProblem('WARN', 'Sound trimmer could not load a sound', `${it.title}: ${res.error}`);
+      return;
+    }
+    trim.path = res.path;
+    a.src = res.url;
+    $('trimStatus').textContent = '';
+    $('trimMake').disabled = false;
+  }
+
+  function closeTrimmer() {
+    if (trim.busy) { window.qp.cancelClip(); return; }
+    $('trimAudio').pause();
+    $('trimModal').hidden = true;
+    trim.item = null;
+  }
+
+  async function makeTrim() {
+    if (trim.busy || !trim.path) return;
+    const s = parseTime($('trimStart').value);
+    const e = parseTime($('trimEnd').value);
+    if (!isNaN(s)) trim.start = s;
+    if (!isNaN(e)) trim.end = e;
+    if (!(trim.end > trim.start)) { toast('The end time has to be after the start time.'); trimFields(); return; }
+    const it = trim.item;
+    const name = $('trimName').value.trim() || `${it.title} (trimmed)`;
+    const format = $('trimFormat').value;
+    trim.busy = true;
+    $('trimAudio').pause();
+    $('trimMake').disabled = true;
+    $('trimCancel').textContent = 'Stop';
+    $('trimProgress').hidden = false;
+    $('trimFill').style.width = '0%';
+    const off = window.qp.onClipProgress(({ pct }) => { $('trimFill').style.width = pct + '%'; });
+    let res;
+    try {
+      res = await window.qp.trimAudio({
+        input: trim.path, start: trim.start, end: trim.end,
+        fadeIn: Number($('trimFadeIn').value), fadeOut: Number($('trimFadeOut').value),
+        format, normalize: $('trimNormalize').checked, name
+      });
+    } catch (err) {
+      res = { ok: false, error: err.message || 'Trimming failed.' };
+    } finally {
+      off();
+      trim.busy = false;
+      $('trimProgress').hidden = true;
+      $('trimMake').disabled = false;
+      $('trimCancel').textContent = 'Cancel';
+    }
+    if (!res || !res.ok) {
+      toast((res && res.error) || 'Trimming failed.');
+      if (!res || res.error !== 'Cancelled.') logProblem('WARN', 'Sound trimmer failed', `${(res && res.error) || ''}\nSound: ${it.title}`);
+      return;
+    }
+    const item = {
+      key: 'trim-' + QGen.uid(), kind: 'sound', title: name, fileBase: name,
+      creator: it.creator, license: it.license, licenseCode: it.licenseCode,
+      sourceName: `${it.sourceName || 'Sound'} (trimmed ${fmtTime(trim.start)} to ${fmtTime(trim.end)})`, landing: it.landing || '',
+      localPath: res.path, url: '', preview: res.url, thumb: '',
+      duration: Math.round((trim.end - trim.start) * 1000), genres: it.genres || [], extHint: '.' + res.format
+    };
+    state.tray.set(item.key, { ...item, status: '' });
+    renderTray();
+    $('trimModal').hidden = true;
+    trim.item = null;
+    toast(`Trimmed sound added to the tray (${fmtSize(res.size)}).`);
+  }
+
+  function setupTrimmer() {
+    const a = $('trimAudio');
+    a.addEventListener('loadedmetadata', () => {
+      trim.dur = a.duration || 0;
+      trim.end = Math.min(trim.dur || 10, 10);
+      trimFields();
+    });
+    a.addEventListener('error', () => {
+      if (trim.path) $('trimStatus').textContent = "This sound can't be previewed, but you can still type times and trim it.";
+    });
+    a.addEventListener('timeupdate', () => {
+      if (trim.stopAt != null && a.currentTime >= trim.stopAt) { a.pause(); trim.stopAt = null; }
+      $('trimNow').textContent = `Now: ${fmtTime(a.currentTime)}`;
+    });
+    $('trimStart').addEventListener('change', () => { const t = parseTime($('trimStart').value); if (!isNaN(t)) trim.start = Math.max(0, t); trimFields(); });
+    $('trimEnd').addEventListener('change', () => { const t = parseTime($('trimEnd').value); if (!isNaN(t)) trim.end = Math.max(0, t); trimFields(); });
+    $('trimStartNow').addEventListener('click', () => { trim.start = a.currentTime || 0; trimFields(); });
+    $('trimEndNow').addEventListener('click', () => { trim.end = a.currentTime || 0; trimFields(); });
+    $('trimPlaySel').addEventListener('click', () => {
+      if (!(trim.end > trim.start)) return;
+      a.currentTime = trim.start;
+      trim.stopAt = trim.end;
+      a.play().catch(() => {});
+    });
+    $('trimMake').addEventListener('click', makeTrim);
+    $('trimCancel').addEventListener('click', closeTrimmer);
+  }
+
+  // ---------- picture editor ----------
+  const ed = { item: null, img: null, crop: null, drag: null, scale: 1 };
+  const ASPECTS = { free: 0, '16:9': 16 / 9, '4:3': 4 / 3, '1:1': 1 };
+
+  async function openEditor(it) {
+    ed.item = it;
+    ed.img = null;
+    ed.crop = null;
+    $('editName').value = it.title.slice(0, 80);
+    $('editInfo').textContent = 'Loading picture…';
+    $('editAdd').disabled = true;
+    const c = $('editCanvas');
+    c.width = 760; c.height = 120;
+    c.getContext('2d').clearRect(0, 0, c.width, c.height);
+    $('editPreview').width = 1; $('editPreview').height = 1;
+    $('editModal').hidden = false;
+    const res = await window.qp.loadImage({ url: it.localPath ? '' : it.url, localPath: it.localPath || '' });
+    if (ed.item !== it) return;
+    if (!res.ok) {
+      $('editInfo').textContent = `Couldn't load this picture: ${res.error}`;
+      logProblem('WARN', 'Picture editor could not load a picture', `${it.title}: ${res.error}`);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      if (ed.item !== it) return;
+      ed.img = img;
+      $('editAdd').disabled = false;
+      editDraw();
+    };
+    img.onerror = () => { $('editInfo').textContent = "This picture's format can't be edited."; };
+    img.src = res.dataUrl;
+  }
+
+  function editFullRect() { return { x: 0, y: 0, w: ed.img.naturalWidth, h: ed.img.naturalHeight }; }
+
+  function fitAspect(r, ratio) {
+    if (!ratio) return r;
+    let { x, y, w, h } = r;
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    if (w / h > ratio) w = h * ratio; else h = w / ratio;
+    const iw = ed.img.naturalWidth;
+    const ih = ed.img.naturalHeight;
+    if (w > iw) { w = iw; h = w / ratio; }
+    if (h > ih) { h = ih; w = h * ratio; }
+    x = Math.min(Math.max(0, cx - w / 2), iw - w);
+    y = Math.min(Math.max(0, cy - h / 2), ih - h);
+    return { x, y, w, h };
+  }
+
+  function editDraw() {
+    if (!ed.img) return;
+    const c = $('editCanvas');
+    const iw = ed.img.naturalWidth;
+    const ih = ed.img.naturalHeight;
+    const maxW = Math.min(760, window.innerWidth * 0.58);
+    const maxH = Math.min(520, window.innerHeight * 0.58);
+    ed.scale = Math.min(maxW / iw, maxH / ih, 1);
+    c.width = Math.round(iw * ed.scale);
+    c.height = Math.round(ih * ed.scale);
+    const ctx = c.getContext('2d');
+    ctx.drawImage(ed.img, 0, 0, c.width, c.height);
+    if (ed.crop) {
+      const r = ed.crop;
+      const s = ed.scale;
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.beginPath();
+      ctx.rect(0, 0, c.width, c.height);
+      ctx.rect(r.x * s, r.y * s, r.w * s, r.h * s);
+      ctx.fill('evenodd');
+      ctx.strokeStyle = '#ffc53d';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(r.x * s + 1, r.y * s + 1, r.w * s - 2, r.h * s - 2);
+    }
+    renderEdit($('editPreview'), 300, true);
+    const r = ed.crop || editFullRect();
+    $('editInfo').textContent = `${Math.round(r.w)} × ${Math.round(r.h)} px${ed.crop ? ' (cropped)' : ''}`;
+  }
+
+  // Draws the cropped picture, with or without the effect, onto a canvas.
+  function renderEdit(target, maxSide, withEffect) {
+    const r = ed.crop || editFullRect();
+    const scale = Math.min(1, maxSide / Math.max(r.w, r.h));
+    const W = Math.max(1, Math.round(r.w * scale));
+    const H = Math.max(1, Math.round(r.h * scale));
+    target.width = W;
+    target.height = H;
+    const ctx = target.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    const effect = withEffect ? $('editEffect').value : 'none';
+    const strength = Number($('editStrength').value) / 100;
+    if (effect === 'pixelate') {
+      const block = Math.max(2, Math.round(strength * W / 10));
+      const sw = Math.max(1, Math.ceil(W / block));
+      const sh = Math.max(1, Math.ceil(H / block));
+      const small = document.createElement('canvas');
+      small.width = sw;
+      small.height = sh;
+      small.getContext('2d').drawImage(ed.img, r.x, r.y, r.w, r.h, 0, 0, sw, sh);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(small, 0, 0, W, H);
+    } else if (effect === 'blur') {
+      const px = Math.max(1, strength * Math.min(W, H) / 8);
+      ctx.drawImage(ed.img, r.x, r.y, r.w, r.h, 0, 0, W, H);
+      ctx.filter = `blur(${px}px)`;
+      const pad = px * 2;
+      ctx.drawImage(ed.img, r.x, r.y, r.w, r.h, -pad, -pad, W + pad * 2, H + pad * 2);
+      ctx.filter = 'none';
+    } else {
+      ctx.drawImage(ed.img, r.x, r.y, r.w, r.h, 0, 0, W, H);
+    }
+    return target;
+  }
+
+  function canvasBytes(canvas, type) {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob(async (blob) => {
+        if (!blob) { reject(new Error('Could not export the picture.')); return; }
+        resolve(new Uint8Array(await blob.arrayBuffer()));
+      }, type, 0.92);
+    });
+  }
+
+  async function addEditedToTray() {
+    if (!ed.img) return;
+    const it = ed.item;
+    const name = $('editName').value.trim() || it.title;
+    const format = $('editFormat').value;
+    const type = format === 'png' ? 'image/png' : 'image/jpeg';
+    const effect = $('editEffect').value;
+    const versions = effect !== 'none'
+      ? [{ label: ' (hidden)', fx: true }, ...($('editReveal').checked ? [{ label: ' (reveal)', fx: false }] : [])]
+      : [{ label: '', fx: false }];
+    $('editAdd').disabled = true;
+    try {
+      for (const v of versions) {
+        const full = renderEdit(document.createElement('canvas'), 3840, v.fx);
+        const bytes = await canvasBytes(full, type);
+        const res = await window.qp.saveImage({ bytes, ext: '.' + format, name: name + v.label });
+        if (!res.ok) throw new Error(res.error || 'Saving the edited picture failed.');
+        const thumb = renderEdit(document.createElement('canvas'), 330, v.fx).toDataURL('image/jpeg', 0.8);
+        const item = {
+          key: 'edit-' + QGen.uid(), kind: 'picture', title: name + v.label, fileBase: name + v.label,
+          creator: it.creator, license: it.license, licenseCode: it.licenseCode,
+          sourceName: `${it.sourceName || 'Picture'} (edited)`, landing: it.landing || '',
+          localPath: res.path, url: '', thumb, preview: res.url, extHint: '.' + format
+        };
+        state.tray.set(item.key, { ...item, status: '' });
+      }
+      renderTray();
+      $('editModal').hidden = true;
+      ed.item = null;
+      toast(versions.length > 1 ? 'Hidden and reveal versions added to the tray.' : 'Edited picture added to the tray.');
+    } catch (err) {
+      toast(err.message || 'Saving the edited picture failed.');
+      logProblem('WARN', 'Picture editor failed', `${err.message || err}\nPicture: ${it.title}`);
+    } finally {
+      $('editAdd').disabled = false;
+    }
+  }
+
+  function setupEditor() {
+    const c = $('editCanvas');
+    const toImg = (e) => {
+      const rect = c.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) * (c.width / rect.width)) / ed.scale;
+      const y = ((e.clientY - rect.top) * (c.height / rect.height)) / ed.scale;
+      return { x: Math.min(Math.max(0, x), ed.img.naturalWidth), y: Math.min(Math.max(0, y), ed.img.naturalHeight) };
+    };
+    c.addEventListener('mousedown', (e) => {
+      if (!ed.img) return;
+      ed.drag = toImg(e);
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!ed.drag || !ed.img) return;
+      const p = toImg(e);
+      const ratio = ASPECTS[$('editAspect').value] || 0;
+      let w = Math.abs(p.x - ed.drag.x);
+      let h = Math.abs(p.y - ed.drag.y);
+      if (ratio) { if (w / Math.max(h, 1) > ratio) h = w / ratio; else w = h * ratio; }
+      const dirX = p.x < ed.drag.x ? -1 : 1;
+      const dirY = p.y < ed.drag.y ? -1 : 1;
+      const maxW = dirX > 0 ? ed.img.naturalWidth - ed.drag.x : ed.drag.x;
+      const maxH = dirY > 0 ? ed.img.naturalHeight - ed.drag.y : ed.drag.y;
+      if (w > maxW) { w = maxW; if (ratio) h = w / ratio; }
+      if (h > maxH) { h = maxH; if (ratio) w = h * ratio; }
+      const x = dirX > 0 ? ed.drag.x : ed.drag.x - w;
+      const y = dirY > 0 ? ed.drag.y : ed.drag.y - h;
+      ed.crop = { x, y, w, h };
+      editDraw();
+    });
+    window.addEventListener('mouseup', () => {
+      if (!ed.drag) return;
+      ed.drag = null;
+      if (ed.crop && (ed.crop.w < 8 || ed.crop.h < 8)) ed.crop = null;
+      editDraw();
+    });
+    c.addEventListener('dblclick', () => { ed.crop = null; editDraw(); });
+    $('editAspect').addEventListener('change', () => {
+      if (!ed.img || !ed.crop) return;
+      ed.crop = fitAspect(ed.crop, ASPECTS[$('editAspect').value] || 0);
+      editDraw();
+    });
+    const syncFx = () => {
+      const fx = $('editEffect').value;
+      $('editStrengthRow').hidden = fx === 'none';
+      $('editRevealRow').hidden = fx === 'none';
+      $('editStrengthVal').textContent = $('editStrength').value;
+      editDraw();
+    };
+    $('editEffect').addEventListener('change', syncFx);
+    $('editStrength').addEventListener('input', syncFx);
+    $('editReset').addEventListener('click', () => {
+      ed.crop = null;
+      $('editEffect').value = 'none';
+      $('editAspect').value = 'free';
+      syncFx();
+    });
+    $('editCancel').addEventListener('click', () => { $('editModal').hidden = true; ed.item = null; });
+    $('editAdd').addEventListener('click', addEditedToTray);
+    syncFx();
+  }
+
+  // ---------- sessions ----------
+  async function renderSessions() {
+    const box = $('sessionList');
+    box.innerHTML = '';
+    let list = [];
+    try { list = await window.qp.listSessions(); } catch { /* ignore */ }
+    if (!list.length) { box.append(el('div', 'muted small session-empty', 'No saved sessions yet.')); return; }
+    for (const s of list) {
+      const row = el('div', 'session-row');
+      const info = el('div', 'session-info');
+      const when = s.saved ? new Date(s.saved).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+      info.append(
+        el('div', 'session-name', s.name),
+        el('div', 'muted small', `${when} · ${s.count} item${s.count === 1 ? '' : 's'}${s.hasDraft ? ' + a round in progress' : ''}${s.folder ? ' · ' + shortPath(s.folder) : ''}`)
+      );
+      const open = el('button', 'btn small-btn', 'Open');
+      open.addEventListener('click', () => openSession(s.id));
+      const del = el('button', 'btn small-btn danger', 'Delete');
+      del.addEventListener('click', async () => {
+        if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Delete for good?'; return; }
+        await window.qp.deleteSession(s.id);
+        renderSessions();
+      });
+      row.append(info, open, del);
+      box.append(row);
+    }
+  }
+
+  function openSessions() {
+    closeFolderMenu();
+    $('sessionName').value = '';
+    $('sessionsModal').hidden = false;
+    renderSessions();
+  }
+
+  async function saveSession() {
+    const items = [...state.tray.values()].map((it) => { const { status, error, ...rest } = it; return rest; });
+    const draft = state.tabs.questions && state.tabs.questions.draft;
+    if (!items.length && !draft) { toast('The tray is empty, so there is nothing to save yet.'); return; }
+    const name = $('sessionName').value.trim() || `Session ${new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
+    $('sessionSave').disabled = true;
+    try {
+      const res = await window.qp.saveSession({ name, folder: state.folder, items, draft });
+      if (!res.ok) throw new Error(res.error || 'Saving the session failed.');
+      $('sessionName').value = '';
+      toast(`Session "${name}" saved.`);
+      renderSessions();
+    } catch (err) {
+      toast(err.message || 'Saving the session failed.');
+      logProblem('ERROR', 'Saving a session failed', err.message || String(err));
+    } finally {
+      $('sessionSave').disabled = false;
+    }
+  }
+
+  async function openSession(id) {
+    if (state.saving) return;
+    const res = await window.qp.loadSession(id);
+    if (!res.ok) { toast(res.error || 'Could not open that session.'); return; }
+    const s = res.session;
+    const oldKeys = [...state.tray.keys()];
+    state.tray.clear();
+    oldKeys.forEach(syncSelected);
+    for (const it of s.items || []) state.tray.set(it.key, { ...it, status: '', error: '' });
+    if (state.tabs.questions) state.tabs.questions.draft = s.draft || null;
+    let folderMsg = '';
+    if (s.folder && s.folder !== state.folder && (await window.qp.checkFolder(s.folder))) {
+      setFolder(s.folder);
+      folderMsg = ` Now saving to ${shortPath(s.folder)}.`;
+    }
+    renderTray();
+    for (const k of state.tray.keys()) syncSelected(k);
+    if (state.tab === 'questions') renderDraft();
+    $('sessionsModal').hidden = true;
+    toast(`Opened "${s.name}".${folderMsg}${res.missing ? ` ${res.missing} file(s) are missing.` : ''}`);
+  }
+
   // ---------- updates ----------
   function showUpdateBar(info) {
     $('updateText').textContent = `✨ Quiz Parts Pro v${info.latest} is available (you have v${info.current}).`;
@@ -1526,10 +2113,21 @@
       $('lastFolderPath').textContent = last;
       $('lastFolderBox').hidden = false;
     }
+    renderRecentOnStart();
 
     $('useLastBtn').addEventListener('click', () => { setFolder(last); enterMain(); });
     $('chooseFolderBtn').addEventListener('click', () => pickFolder(true));
-    $('folderChip').addEventListener('click', () => pickFolder(false));
+    $('folderChip').addEventListener('click', (e) => { e.stopPropagation(); openFolderMenu(); });
+    document.addEventListener('mousedown', (e) => { if (!e.target.closest('.folder-wrap')) closeFolderMenu(); });
+    $('sessionsBtn').addEventListener('click', openSessions);
+    $('sessionsClose').addEventListener('click', () => { $('sessionsModal').hidden = true; });
+    $('sessionSave').addEventListener('click', saveSession);
+    $('sessionName').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSession(); });
+    $('addFilesBtn').addEventListener('click', addFiles);
+    $('lightboxEdit').addEventListener('click', () => { const it = lightboxItem; if (it) { closeLightbox(); openEditor(it); } });
+    setupDragDrop();
+    setupTrimmer();
+    setupEditor();
 
     document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
@@ -1586,7 +2184,11 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
-      if (!$('lightbox').hidden) closeLightbox();
+      if (!$('folderMenu').hidden) closeFolderMenu();
+      else if (!$('lightbox').hidden) closeLightbox();
+      else if (!$('editModal').hidden) { $('editModal').hidden = true; ed.item = null; }
+      else if (!$('trimModal').hidden) closeTrimmer();
+      else if (!$('sessionsModal').hidden) $('sessionsModal').hidden = true;
       else if (!$('bugModal').hidden) $('bugModal').hidden = true;
       else if (!$('logModal').hidden) $('logModal').hidden = true;
       else if (!$('settings').hidden) $('settings').hidden = true;

@@ -1,9 +1,9 @@
 # Quiz Parts Pro
 
 **Collect everything a game show program needs, in one Windows app.**
-Find pictures, copyright-free sounds and GIFs, cut clips from your own videos, and build or write question rounds. Everything saves to the folder you choose, ready to load into your game show program, along with a printable host sheet.
+Find pictures, copyright-free sounds and GIFs, cut clips from your own videos, trim sounds, crop and blur pictures, and build or write question rounds. Everything saves to the folder you choose, ready to load into your game show program, along with a printable host sheet.
 
-Current version: **v1.4.0**
+Current version: **v1.5.0**
 
 ---
 
@@ -16,6 +16,8 @@ Current version: **v1.4.0**
 - [GIFs & Clips](#gifs--clips)
 - [Questions](#questions)
 - [The tray and saving](#the-tray-and-saving)
+- [Editing tools](#editing-tools)
+- [Folders and sessions](#folders-and-sessions)
 - [Settings](#settings)
 - [Updates](#updates)
 - [Problems and bug reports](#problems-and-bug-reports)
@@ -40,7 +42,7 @@ Get the latest version from the **Releases** page of this repo. Each release has
 
 ## Quick start
 
-1. **Pick a save folder.** Everything you save goes here. Use a different folder for each game show program or game. Next time, the app offers your last folder.
+1. **Pick a save folder.** Everything you save goes here. Use a different folder for each game show program or game. Next time, the app offers your last folder and your recent ones.
 2. **Choose a tab:** Pictures, Sounds, GIFs & Clips or Questions.
 3. **Narrow it down** with the dropdowns across the top. Every dropdown is searchable: click it and start typing.
 4. **Click results** to add them to the tray at the bottom.
@@ -72,6 +74,7 @@ Pick a **category**, then use the filters that come with it.
 - **Source** chooses Openverse, Wikimedia Commons or TMDB, or all of them at once.
 - **License** shows any Creative Commons item, only items OK for commercial use, or only public domain.
 - **🔍** on a picture opens a large preview with its creator, license and source page.
+- **✏** on a picture opens the picture editor. See [Editing tools](#editing-tools).
 - Scroll down to load more results.
 
 ---
@@ -92,6 +95,7 @@ Works the same way as Pictures.
 | People & Crowds | Sound, Length |
 
 - **▶** plays a preview. Only one sound plays at a time.
+- **✂ Trim** cuts out just the part you want. See [Editing tools](#editing-tools).
 - **Source** narrows results to Jamendo, Freesound, Wikimedia or ccMixter.
 
 ---
@@ -179,6 +183,8 @@ Pick a **style**, set its options, give the round a name if you want, and press 
 The tray at the bottom holds everything you've picked until you save.
 
 - **×** removes an item. **Clear** empties the tray.
+- **＋ Add files** adds pictures, sounds or videos from your PC. You can also **drag files onto the window**. Pictures and sounds go into the tray, and videos open in the clip maker.
+- Click a **picture** in the tray to edit it, or a **sound** to trim it.
 - **💾 Save** downloads everything to your folder:
   - Pictures, sounds and GIFs, named after their titles, and clips, named after the name you gave them.
   - Picture and sound round files, numbered.
@@ -186,6 +192,48 @@ The tray at the bottom holds everything you've picked until you save.
   - **`Quiz Parts Pro credits.txt`** listing each file's creator, license and source.
 - If something fails, it stays in the tray with a red **!**. Hover over it to see why.
 - After saving, click **Open folder** to jump straight there.
+
+---
+
+## Editing tools
+
+### ✂ Sound trimmer
+
+Great for name-that-tune intros and short stings.
+
+1. Click **✂ Trim** on a sound, or click a sound in the tray.
+2. Set the **Start** and **End**. Type them in, or play the sound and click **⏱ Use current time**.
+3. **▶ Play selection** lets you check it.
+4. Choose a **Fade in** and **Fade out**, and **MP3** or **WAV**.
+5. **Even out the volume** (on by default) makes every sound play about as loud, so nothing blasts or whispers on game night.
+6. Click **✂ Add trimmed sound to tray**. The original stays where it was.
+
+### ✏ Picture editor
+
+Great for "guess the picture" and zoomed-in close-up rounds.
+
+1. Click **✏** on a picture, **✏ Edit** in the large preview, or a picture in the tray.
+2. **Drag on the picture** to crop or zoom in on a detail. Choose a **Crop shape** (Free, 16:9, 4:3 or Square) to keep it a set shape. Double-click to clear the crop.
+3. Choose an **Effect**: **Blur** or **Pixelate**, with a **Strength** slider. The preview updates as you go.
+4. Leave **Also add the clear version** ticked to get two pictures: `(hidden)` for the question and `(reveal)` for the answer.
+5. Choose **JPG** or **PNG** and click **Add to tray**.
+
+---
+
+## Folders and sessions
+
+### Recent folders
+
+- The start screen lists your recent folders, so you can jump straight to the one for the program you're working on.
+- Click the **📁** folder button in the top-right corner to switch folders at any time, choose a new one, or open the current one in File Explorer.
+
+### Sessions
+
+Click **🗂** in the top-right corner.
+
+- **Save session** keeps everything in your tray, plus any question round you're working on, under a name you choose. Clips, trimmed sounds and edited pictures are saved with it.
+- **Open** puts a saved session back in the tray and switches to the folder it was using.
+- **Delete** removes a session. Click it twice to confirm.
 
 ---
 
@@ -303,13 +351,15 @@ To release an update, bump `"version"` in `package.json` and push.
 
 ```
 main.js                 App window, downloads, settings, PDF host sheet, clip maker, updater,
-                        error log, crash handling, bug reports
+                        error log, crash handling, bug reports, sound trimmer, picture loading
+                        and saving, file import, sessions
 preload.js              Safe bridge between the window and main.js
 renderer/
   index.html            Page layout
   styles.css            Look and feel
   app.js                Tabs, search, tray, saving, clip maker, question editor, updates,
-                        error catching, bug report form, log viewer
+                        error catching, bug report form, log viewer, sound trimmer,
+                        picture editor, folder menu, sessions, drag and drop
   catalog.js            Picture, sound and GIF categories and filters
   sources.js            Openverse, Wikimedia Commons, TMDB and GIPHY searches
   questions.js          Question styles, generators, host sheet and copy text
@@ -328,6 +378,21 @@ build/icon.png          App icon
 ---
 
 ## Changelog
+
+### v1.5.0
+**Added**
+- **✂ Sound trimmer:** set start and end times, add fades, even out the volume, and save as MP3 or WAV.
+- **✏ Picture editor:** crop or zoom with set shapes, blur or pixelate, and add both the hidden and the clear (reveal) version.
+- **Recent folders** on the start screen, plus a folder menu in the top bar for switching folders quickly.
+- **🗂 Sessions:** save and reopen your tray and the round you're working on, including clips, trimmed sounds and edited pictures.
+- **＋ Add files** and drag and drop for your own pictures, sounds and videos. Videos open in the clip maker.
+
+**Removed**
+- Nothing.
+
+**Changed**
+- Clicking a picture in the tray opens the editor, and clicking a sound opens the trimmer.
+- The folder button in the top bar opens a menu instead of going straight to the folder picker.
 
 ### v1.4.0
 **Added**

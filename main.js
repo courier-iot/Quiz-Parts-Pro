@@ -280,7 +280,7 @@ ipcMain.handle('save:items', async (e, { folder, items, options }) => {
       if (it.localPath) {
         // A clip made by the clip maker: copy it from the app's clip folder.
         const real = path.resolve(it.localPath);
-        if (path.dirname(real) !== path.resolve(clipsDir())) throw new Error('Clip not found');
+        if (!isOwnFile(real)) throw new Error('File not found');
         buf = await fsp.readFile(real);
         ext = path.extname(real) || it.extHint || '.bin';
       } else {
@@ -763,3 +763,281 @@ ipcMain.handle('bug:open', async (_e, data) => {
 });
 
 app.whenReady().then(() => logEntry('INFO', 'main', `App started (${envInfo().kind}, ${envInfo().windows})`));
+
+// ---------- work files: trimmed sounds, edited pictures, imported files, sessions ----------
+function sessionsDir() { return path.join(app.getPath('userData'), 'sessions'); }
+
+// Only files the app made or copied in may be read back from the renderer.
+function isOwnFile(p) {
+  const real = path.resolve(String(p || ''));
+  const inDir = (dir) => {
+    const d = path.resolve(dir) + path.sep;
+    return real.startsWith(d);
+  };
+  return inDir(clipsDir()) || inDir(sessionsDir());
+}
+
+async function workPath(base, ext) {
+  await fsp.mkdir(clipsDir(), { recursive: true });
+  const safe = sanitizeName(base || 'file').slice(0, 60);
+  return uniquePath(clipsDir(), `${safe}-${Date.now().toString(36)}`, ext);
+}
+
+const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.svg']);
+const GIF_EXT = new Set(['.gif']);
+const AUDIO_EXT = new Set(['.mp3', '.wav', '.ogg', '.oga', '.flac', '.m4a', '.aac', '.opus', '.wma']);
+const VIDEO_EXT = new Set(['.mp4', '.mkv', '.mov', '.avi', '.webm', '.m4v', '.wmv', '.flv', '.mpg', '.mpeg', '.ts', '.m2ts']);
+
+function kindForExt(ext) {
+  const e = ext.toLowerCase();
+  if (GIF_EXT.has(e)) return 'gif';
+  if (IMAGE_EXT.has(e)) return 'picture';
+  if (AUDIO_EXT.has(e)) return 'sound';
+  if (VIDEO_EXT.has(e)) return 'video';
+  return null;
+}
+
+async function importPaths(paths) {
+  const out = [];
+  for (const p of (paths || []).slice(0, 200)) {
+    try {
+      const st = await fsp.stat(p);
+      if (!st.isFile()) continue;
+      const ext = path.extname(p);
+      const kind = kindForExt(ext);
+      const name = path.basename(p, ext);
+      if (!kind) { out.push({ ok: false, name: path.basename(p), error: 'Not a picture, sound or video file' }); continue; }
+      if (kind === 'video') {
+        chosenVideos.add(p);
+        out.push({ ok: true, kind, path: p, url: pathToFileURL(p).href, name: path.basename(p) });
+        continue;
+      }
+      if (st.size > MAX_DOWNLOAD_BYTES) { out.push({ ok: false, name: path.basename(p), error: 'File is too large' }); continue; }
+      const dest = await workPath(name, ext.toLowerCase());
+      await fsp.copyFile(p, dest);
+      out.push({ ok: true, kind, path: dest, url: pathToFileURL(dest).href, name, ext: ext.toLowerCase(), size: st.size });
+    } catch (err) {
+      out.push({ ok: false, name: path.basename(String(p)), error: err.message || String(err) });
+    }
+  }
+  return out;
+}
+
+ipcMain.handle('files:choose', async () => {
+  const res = await dialog.showOpenDialog(win, {
+    title: 'Add your own files',
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      { name: 'Pictures, sounds and videos', extensions: [...IMAGE_EXT, ...GIF_EXT, ...AUDIO_EXT, ...VIDEO_EXT].map((e) => e.slice(1)) },
+      { name: 'All files', extensions: ['*'] }
+    ]
+  });
+  if (res.canceled || !res.filePaths.length) return [];
+  return importPaths(res.filePaths);
+});
+
+ipcMain.handle('files:import', async (_e, paths) => importPaths(Array.isArray(paths) ? paths.map(String) : []));
+
+// Get a local copy of a sound (downloading it if needed) so it can be trimmed.
+ipcMain.handle('audio:prepare', async (_e, { url, localPath, name }) => {
+  try {
+    if (localPath) {
+      if (!isOwnFile(localPath)) return { ok: false, error: 'File not found.' };
+      return { ok: true, path: localPath, url: pathToFileURL(localPath).href };
+    }
+    const u = new URL(url);
+    if (!/^https?:$/.test(u.protocol)) return { ok: false, error: 'Unsupported link.' };
+    const res = await net.fetch(u.toString(), { headers: { 'User-Agent': UA } });
+    if (!res.ok) return { ok: false, error: `Download failed (HTTP ${res.status}).` };
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > MAX_DOWNLOAD_BYTES) return { ok: false, error: 'File is too large.' };
+    const ext = pickExt(res.url || url, res.headers.get('content-type'), '.mp3');
+    const dest = await workPath(name || 'sound', ext);
+    await fsp.writeFile(dest, buf);
+    return { ok: true, path: dest, url: pathToFileURL(dest).href };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  }
+});
+
+ipcMain.handle('audio:trim', async (e, o) => {
+  const ff = ffmpegPath();
+  if (!ff) return { ok: false, error: "The sound trimmer can't find FFmpeg. Reinstall the app, or use a build from GitHub Actions." };
+  if (clipProc) return { ok: false, error: 'Already working on another clip or sound.' };
+  if (!o || !isOwnFile(o.input)) return { ok: false, error: 'Open the sound again.' };
+  const start = Math.max(0, Number(o.start) || 0);
+  const dur = (Number(o.end) || 0) - start;
+  if (!(dur >= 0.2)) return { ok: false, error: 'The end time has to be after the start time.' };
+  if (dur > 1200) return { ok: false, error: 'Keep trimmed sounds under 20 minutes.' };
+  const fi = Math.min(Math.max(Number(o.fadeIn) || 0, 0), dur / 2);
+  const fo = Math.min(Math.max(Number(o.fadeOut) || 0, 0), dur / 2);
+  const isWav = o.format === 'wav';
+  const out = await workPath(o.name || 'sound', isWav ? '.wav' : '.mp3');
+  const filters = [];
+  if (fi > 0) filters.push(`afade=t=in:st=0:d=${fi.toFixed(2)}`);
+  if (fo > 0) filters.push(`afade=t=out:st=${(dur - fo).toFixed(2)}:d=${fo.toFixed(2)}`);
+  if (o.normalize) filters.push('loudnorm=I=-16:TP=-1.5:LRA=11');
+  const args = ['-hide_banner', '-y', '-ss', start.toFixed(3), '-t', dur.toFixed(3), '-i', o.input, '-vn'];
+  if (filters.length) args.push('-af', filters.join(','));
+  if (isWav) args.push('-c:a', 'pcm_s16le', '-ar', '44100');
+  else args.push('-c:a', 'libmp3lame', '-q:a', '2', '-ar', '44100');
+  args.push(out);
+
+  return new Promise((resolve) => {
+    let tail = '';
+    clipProc = spawn(ff, args, { windowsHide: true });
+    clipProc.stderr.on('data', (chunk) => {
+      const text = chunk.toString();
+      tail = (tail + text).slice(-2000);
+      const m = text.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/);
+      if (m && !e.sender.isDestroyed()) {
+        const t = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+        e.sender.send('clip:progress', { pct: Math.min(99, Math.round((t / dur) * 100)) });
+      }
+    });
+    clipProc.on('error', (err) => { clipProc = null; resolve({ ok: false, error: err.message || 'FFmpeg could not start.' }); });
+    clipProc.on('close', async (code) => {
+      clipProc = null;
+      if (code !== 0) {
+        fsp.unlink(out).catch(() => {});
+        const last = tail.trim().split(/\r?\n/).slice(-2).join(' ');
+        resolve({ ok: false, error: code === null ? 'Cancelled.' : `FFmpeg couldn't trim the sound. ${last}`.trim() });
+        return;
+      }
+      try {
+        const st = await fsp.stat(out);
+        resolve({ ok: true, path: out, url: pathToFileURL(out).href, size: st.size, format: isWav ? 'wav' : 'mp3' });
+      } catch {
+        resolve({ ok: false, error: 'The trimmed sound was not created.' });
+      }
+    });
+  });
+});
+
+// Load a picture as a data URL so the editor can draw it on a canvas.
+const IMG_MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp', '.svg': 'image/svg+xml' };
+ipcMain.handle('image:load', async (_e, { url, localPath }) => {
+  try {
+    let buf;
+    let mime = '';
+    if (localPath) {
+      if (!isOwnFile(localPath)) return { ok: false, error: 'File not found.' };
+      buf = await fsp.readFile(localPath);
+      mime = IMG_MIME[path.extname(localPath).toLowerCase()] || 'image/png';
+    } else {
+      const u = new URL(url);
+      if (!/^https?:$/.test(u.protocol)) return { ok: false, error: 'Unsupported link.' };
+      const res = await net.fetch(u.toString(), { headers: { 'User-Agent': UA } });
+      if (!res.ok) return { ok: false, error: `Download failed (HTTP ${res.status}).` };
+      buf = Buffer.from(await res.arrayBuffer());
+      mime = String(res.headers.get('content-type') || '').split(';')[0] || 'image/jpeg';
+    }
+    if (buf.length > 40 * 1024 * 1024) return { ok: false, error: 'This picture is too big to edit.' };
+    if (!/^image\//.test(mime)) mime = 'image/jpeg';
+    return { ok: true, dataUrl: `data:${mime};base64,${buf.toString('base64')}` };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  }
+});
+
+// Save an edited picture (bytes from the editor canvas) as a work file.
+ipcMain.handle('image:save', async (_e, { bytes, ext, name }) => {
+  try {
+    const e = ext === '.png' ? '.png' : '.jpg';
+    const buf = Buffer.from(bytes);
+    if (!buf.length || buf.length > MAX_DOWNLOAD_BYTES) return { ok: false, error: 'The edited picture is empty or too big.' };
+    const dest = await workPath(name || 'picture', e);
+    await fsp.writeFile(dest, buf);
+    return { ok: true, path: dest, url: pathToFileURL(dest).href, size: buf.length };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  }
+});
+
+// ---------- saved sessions ----------
+async function copyIntoSession(dir, p, cache) {
+  if (!p || !isOwnFile(p)) return p;
+  if (cache.has(p)) return cache.get(p);
+  const dest = path.join(dir, path.basename(p));
+  try { await fsp.copyFile(p, dest); } catch { return p; }
+  cache.set(p, dest);
+  return dest;
+}
+
+async function rewriteMedia(it, dir, cache) {
+  if (!it || typeof it !== 'object') return it;
+  if (it.localPath) {
+    const oldUrl = pathToFileURL(it.localPath).href;
+    const np = await copyIntoSession(dir, it.localPath, cache);
+    const nu = pathToFileURL(np).href;
+    if (it.fileUrl === oldUrl) it.fileUrl = nu;
+    if (it.thumb === oldUrl) it.thumb = nu;
+    if (it.preview === oldUrl) it.preview = nu;
+    it.localPath = np;
+  }
+  return it;
+}
+
+ipcMain.handle('session:save', async (_e, { name, folder, items, draft }) => {
+  try {
+    const id = `s${Date.now().toString(36)}`;
+    const dir = path.join(sessionsDir(), id);
+    await fsp.mkdir(dir, { recursive: true });
+    const cache = new Map();
+    const fix = async (it) => {
+      await rewriteMedia(it, dir, cache);
+      if (it && it.kind === 'round' && Array.isArray(it.questions)) {
+        for (const q of it.questions) if (q.media) await rewriteMedia(q.media, dir, cache);
+      }
+      return it;
+    };
+    const savedItems = [];
+    for (const it of items || []) savedItems.push(await fix(JSON.parse(JSON.stringify(it))));
+    const savedDraft = draft ? await fix(JSON.parse(JSON.stringify(draft))) : null;
+    const data = {
+      version: 1, id, name: String(name || 'Untitled session').slice(0, 80), folder: folder || '',
+      saved: new Date().toISOString(), items: savedItems, draft: savedDraft
+    };
+    await fsp.writeFile(path.join(dir, 'session.json'), JSON.stringify(data), 'utf8');
+    return { ok: true, id };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  }
+});
+
+ipcMain.handle('session:list', async () => {
+  const list = [];
+  try {
+    const dirs = await fsp.readdir(sessionsDir());
+    for (const d of dirs) {
+      try {
+        const data = JSON.parse(await fsp.readFile(path.join(sessionsDir(), d, 'session.json'), 'utf8'));
+        list.push({ id: data.id, name: data.name, folder: data.folder, saved: data.saved, count: (data.items || []).length, hasDraft: !!data.draft });
+      } catch { /* skip broken */ }
+    }
+  } catch { /* none yet */ }
+  return list.sort((a, b) => String(b.saved).localeCompare(String(a.saved)));
+});
+
+ipcMain.handle('session:load', async (_e, id) => {
+  if (!/^s[a-z0-9]+$/.test(String(id))) return { ok: false, error: 'Session not found.' };
+  try {
+    const data = JSON.parse(await fsp.readFile(path.join(sessionsDir(), id, 'session.json'), 'utf8'));
+    let missing = 0;
+    const check = (it) => { if (it && it.localPath && !fs.existsSync(it.localPath)) missing++; };
+    for (const it of data.items || []) {
+      check(it);
+      if (it.kind === 'round') (it.questions || []).forEach((q) => check(q.media));
+      if (it.localPath && /\.(mp3|wav|ogg|flac|m4a|aac|opus)$/i.test(it.localPath)) it.preview = pathToFileURL(it.localPath).href;
+    }
+    return { ok: true, session: data, missing };
+  } catch (err) {
+    return { ok: false, error: 'Could not open that session.' };
+  }
+});
+
+ipcMain.handle('session:delete', async (_e, id) => {
+  if (!/^s[a-z0-9]+$/.test(String(id))) return false;
+  await fsp.rm(path.join(sessionsDir(), id), { recursive: true, force: true });
+  return true;
+});

@@ -22,6 +22,8 @@
         <button id="useLastBtn" class="btn primary">Use this folder</button>
       </div>
 
+      <div id="recentFolders" class="recent-folders" hidden></div>
+
       <button id="chooseFolderBtn" class="btn big-btn">📁 Choose a folder…</button>
       <p id="folderError" class="error" hidden></p>
     </div>
@@ -38,7 +40,11 @@
         <button class="tab" data-tab="questions" role="tab">📝 Questions</button>
       </nav>
       <div class="top-actions">
-        <button id="folderChip" class="chip" title="Change save folder">📁 <span id="folderChipText"></span></button>
+        <div class="folder-wrap">
+          <button id="folderChip" class="chip" title="Change save folder">📁 <span id="folderChipText"></span> ▾</button>
+          <div id="folderMenu" class="folder-menu" hidden></div>
+        </div>
+        <button id="sessionsBtn" class="icon-btn" title="Sessions: save or reopen your tray">🗂</button>
         <button id="bugBtn" class="icon-btn" title="Report a bug">🐞</button>
         <button id="settingsBtn" class="icon-btn" title="Settings">⚙</button>
       </div>
@@ -65,6 +71,7 @@
     <footer class="tray">
       <div class="tray-info">
         <div class="tray-count"><b id="trayCount">0</b> selected</div>
+        <button id="addFilesBtn" class="link-btn" type="button">＋ Add files</button>
         <button id="clearTrayBtn" class="link-btn" type="button">Clear</button>
       </div>
       <div id="trayItems" class="tray-items">
@@ -84,6 +91,7 @@
           <div id="lightboxMeta" class="muted small"></div>
         </div>
         <div class="lb-actions">
+          <button id="lightboxEdit" class="btn">✏ Edit</button>
           <button id="lightboxSource" class="btn">Source page ↗</button>
           <button id="lightboxToggle" class="btn primary">Add</button>
           <button id="lightboxClose" class="btn">Close</button>
@@ -209,6 +217,111 @@
         <button id="logClose" class="btn primary">Close</button>
       </div>
     </div>
+  </div>
+
+  <!-- Sound trimmer -->
+  <div id="trimModal" class="overlay" hidden>
+    <div class="modal wide">
+      <h2>✂ Trim sound</h2>
+      <div id="trimTitle" class="muted small"></div>
+      <audio id="trimAudio" class="trim-audio" controls preload="metadata"></audio>
+      <div id="trimStatus" class="muted small"></div>
+      <div class="clip-times">
+        <div class="clip-time">
+          <span class="alabel">Start</span>
+          <input id="trimStart" class="qinput" placeholder="m:ss.s">
+          <button id="trimStartNow" class="btn small-btn" type="button">⏱ Use current time</button>
+        </div>
+        <div class="clip-time">
+          <span class="alabel">End</span>
+          <input id="trimEnd" class="qinput" placeholder="m:ss.s">
+          <button id="trimEndNow" class="btn small-btn" type="button">⏱ Use current time</button>
+        </div>
+        <div class="clip-info">
+          <span id="trimLen" class="trim-len"></span>
+          <button id="trimPlaySel" class="btn small-btn" type="button">▶ Play selection</button>
+          <span id="trimNow" class="muted small">Now: 0:00.0</span>
+        </div>
+      </div>
+      <div class="trim-opts">
+        <label class="field"><span>Fade in</span>
+          <select id="trimFadeIn"><option value="0">None</option><option value="0.5">0.5 s</option><option value="1">1 s</option><option value="2">2 s</option><option value="3">3 s</option></select>
+        </label>
+        <label class="field"><span>Fade out</span>
+          <select id="trimFadeOut"><option value="0">None</option><option value="0.5">0.5 s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="3">3 s</option></select>
+        </label>
+        <label class="field"><span>Save as</span>
+          <select id="trimFormat"><option value="mp3">MP3</option><option value="wav">WAV</option></select>
+        </label>
+        <label class="field"><span>Name</span><input id="trimName" class="qinput"></label>
+      </div>
+      <label class="checkrow"><input id="trimNormalize" type="checkbox" checked> Even out the volume, so every sound plays about as loud</label>
+      <div id="trimProgress" class="clip-progress" hidden>
+        <span>Trimming…</span>
+        <div class="update-progress"><div id="trimFill" class="clip-fill"></div></div>
+      </div>
+      <div class="modal-actions">
+        <button id="trimCancel" class="btn">Cancel</button>
+        <button id="trimMake" class="btn primary">✂ Add trimmed sound to tray</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Picture editor -->
+  <div id="editModal" class="overlay" hidden>
+    <div class="modal xwide">
+      <h2>✏ Edit picture</h2>
+      <div class="edit-layout">
+        <div class="edit-stage">
+          <canvas id="editCanvas"></canvas>
+          <div class="muted small">Drag on the picture to crop or zoom in on a detail. Double-click to clear the crop.</div>
+        </div>
+        <div class="edit-side">
+          <label class="field"><span>Crop shape</span>
+            <select id="editAspect"><option value="free">Free</option><option value="16:9">16:9 (widescreen)</option><option value="4:3">4:3</option><option value="1:1">Square</option></select>
+          </label>
+          <label class="field"><span>Effect</span>
+            <select id="editEffect"><option value="none">None</option><option value="blur">Blur</option><option value="pixelate">Pixelate</option></select>
+          </label>
+          <label class="field" id="editStrengthRow"><span>Strength: <b id="editStrengthVal">40</b></span>
+            <input id="editStrength" type="range" min="1" max="100" value="40">
+          </label>
+          <label class="checkrow" id="editRevealRow"><input id="editReveal" type="checkbox" checked> Also add the clear version (for the reveal)</label>
+          <label class="field"><span>Save as</span>
+            <select id="editFormat"><option value="jpg">JPG</option><option value="png">PNG</option></select>
+          </label>
+          <label class="field"><span>Name</span><input id="editName" class="qinput"></label>
+          <div class="muted small">Preview</div>
+          <canvas id="editPreview" class="edit-preview"></canvas>
+          <div id="editInfo" class="muted small"></div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="editReset" class="btn">Reset</button>
+        <button id="editCancel" class="btn">Cancel</button>
+        <button id="editAdd" class="btn primary">Add to tray</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sessions -->
+  <div id="sessionsModal" class="overlay" hidden>
+    <div class="modal">
+      <h2>🗂 Sessions</h2>
+      <p class="muted small">Save everything in your tray, plus any question round you're working on, so you can pick it up later. Clips, trimmed sounds and edited pictures are saved with it.</p>
+      <div class="row">
+        <input id="sessionName" class="qinput" placeholder="Session name, like Movie Night round 2">
+        <button id="sessionSave" class="btn primary">💾 Save session</button>
+      </div>
+      <div id="sessionList" class="session-list"></div>
+      <div class="modal-actions">
+        <button id="sessionsClose" class="btn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="dropOverlay" class="drop-overlay" hidden>
+    <div class="drop-box">⬇ Drop pictures, sounds or videos to add them</div>
   </div>
 
   <div id="toast" class="toast" hidden></div>

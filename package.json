@@ -1,7 +1,7 @@
 {
   "name": "quiz-parts-pro",
   "productName": "Quiz Parts Pro",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Find pictures and copyright-free sounds for trivia game shows and save them to a folder.",
   "main": "main.js",
   "author": "Quiz Parts Pro",

@@ -1,9 +1,20 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('qp', {
   version: () => ipcRenderer.invoke('app:version'),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
   appInfo: () => ipcRenderer.invoke('app:info'),
+  chooseFiles: () => ipcRenderer.invoke('files:choose'),
+  importFiles: (paths) => ipcRenderer.invoke('files:import', paths),
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
+  prepareAudio: (o) => ipcRenderer.invoke('audio:prepare', o),
+  trimAudio: (o) => ipcRenderer.invoke('audio:trim', o),
+  loadImage: (o) => ipcRenderer.invoke('image:load', o),
+  saveImage: (o) => ipcRenderer.invoke('image:save', o),
+  saveSession: (o) => ipcRenderer.invoke('session:save', o),
+  listSessions: () => ipcRenderer.invoke('session:list'),
+  loadSession: (id) => ipcRenderer.invoke('session:load', id),
+  deleteSession: (id) => ipcRenderer.invoke('session:delete', id),
   log: (entry) => ipcRenderer.invoke('log:write', entry),
   readLog: (n) => ipcRenderer.invoke('log:read', n),
   clearLog: () => ipcRenderer.invoke('log:clear'),
