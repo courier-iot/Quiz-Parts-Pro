@@ -74,12 +74,14 @@
     return (d.results || []).map((r) => {
       const answer = dec(r.correct_answer);
       const isTf = r.type === 'boolean';
+      const choices = isTf ? ['True', 'False'] : shuffle([answer, ...r.incorrect_answers.map(dec)]);
       return {
         id: uid(),
         type: isTf ? 'tf' : 'mc',
         q: dec(r.question),
         answer,
-        choices: isTf ? ['True', 'False'] : shuffle([answer, ...r.incorrect_answers.map(dec)]),
+        choices,
+        correctIdx: Math.max(0, choices.indexOf(answer)),
         category: dec(r.category).replace(/^(Entertainment|Science): /, ''),
         difficulty: r.difficulty
       };
@@ -126,8 +128,23 @@
       ]
     },
     {
+      id: 'custom', name: 'Write your own', icon: '✍️',
+      hint: 'Starts a blank round for you to type your own questions. Any round also has ＋ buttons to add more questions.',
+      filters: [
+        { id: 'format', name: 'Format', noAny: true, default: 'qa', options: [
+          { id: 'qa', name: 'Question & answer' }, { id: 'mc', name: 'Multiple choice' }, { id: 'tf', name: 'True or false' },
+          { id: 'feud', name: 'Family Feud' }, { id: 'jeopardy', name: 'Jeopardy board' }] },
+        { id: 'count', name: 'Start with', noAny: true, default: '5', options: n([1, 3, 5, 10, 20]) }
+      ]
+    },
+    {
+      id: 'qa', name: 'Question & answer', icon: '💬', hidden: true,
+      hint: 'Your own questions and answers.',
+      filters: []
+    },
+    {
       id: 'picture', name: 'Picture round', icon: '🖼️',
-      hint: 'Uses the pictures in your tray. When you add the round to the tray, those pictures move into it and save as numbered files (no answers in the file names).',
+      hint: 'Uses the pictures, GIFs and clips in your tray. When you add the round to the tray, those pictures move into it and save as numbered files (no answers in the file names).',
       filters: [
         { id: 'prompt', name: 'Question', noAny: true, default: 'What is this?', options: n(['What is this?', 'Name this movie', 'Name this TV show', 'Name this landmark', 'Where is this?', 'Name this food', 'Name this animal', 'Name this flag', 'Name this painting', 'Name this car']) }
       ]
@@ -212,6 +229,36 @@
     return shuffle(pool).slice(0, Number(o.count) || 10).map((b) => ({ id: uid(), q: b.text, answer: b.answer, category: b.c }));
   }
 
+  function emptyQuestion(style, kind) {
+    if (style === 'trivia') {
+      return kind === 'tf'
+        ? { id: uid(), type: 'tf', q: '', choices: ['True', 'False'], correctIdx: 0, answer: 'True' }
+        : { id: uid(), type: 'mc', q: '', choices: ['', '', '', ''], correctIdx: 0, answer: '' };
+    }
+    if (style === 'feud') return { id: uid(), q: '', answers: randomPoints(5).map((pts) => ({ text: '', pts })) };
+    return { id: uid(), q: '', answer: '' };
+  }
+
+  function emptyJeopardyCategory(name) {
+    return [200, 400, 600, 800, 1000].map((value) => ({ id: uid(), category: name, value, q: '', answer: '' }));
+  }
+
+  function genCustom(o) {
+    const count = Math.max(1, Number(o.count) || 5);
+    switch (o.format) {
+      case 'mc': return { style: 'trivia', questions: Array.from({ length: count }, () => emptyQuestion('trivia', 'mc')) };
+      case 'tf': return { style: 'trivia', questions: Array.from({ length: count }, () => emptyQuestion('trivia', 'tf')) };
+      case 'feud': return { style: 'feud', questions: Array.from({ length: count }, () => emptyQuestion('feud')) };
+      case 'jeopardy': {
+        const cols = Math.min(6, count);
+        const qs = [];
+        for (let c = 1; c <= cols; c++) qs.push(...emptyJeopardyCategory(`Category ${c}`));
+        return { style: 'jeopardy', questions: qs };
+      }
+      default: return { style: 'qa', questions: Array.from({ length: count }, () => emptyQuestion('qa')) };
+    }
+  }
+
   function genMediaRound(items, prompt, label) {
     return items.map((it, i) => ({
       id: uid(),
@@ -233,7 +280,7 @@
     if (r.style === 'trivia') {
       body = '<ol class="qs">' + r.questions.map((q) => `
         <li><div class="q">${esc(q.q)}</div>
-        ${q.type === 'mc' ? `<ol class="choices" type="A">${q.choices.map((c) => `<li class="${c === q.answer ? 'correct' : ''}">${esc(c)}</li>`).join('')}</ol>` : '<div class="choices tf">True / False</div>'}
+        ${q.type === 'mc' ? `<ol class="choices" type="A">${q.choices.map((c, ci) => `<li class="${(q.correctIdx != null ? ci === q.correctIdx : c === q.answer) ? 'correct' : ''}">${esc(c)}</li>`).join('')}</ol>` : '<div class="choices tf">True / False</div>'}
         <div class="ans">Answer: <b>${esc(q.answer)}</b>${q.category ? ` <span class="tag">${esc(q.category)}${q.difficulty ? ' · ' + esc(q.difficulty) : ''}</span>` : ''}</div></li>`).join('') + '</ol>';
     } else if (r.style === 'feud') {
       body = r.questions.map((q, i) => `
@@ -250,11 +297,11 @@
         </tbody></table>` +
         cats.map((c) => `<h3>${esc(c)}</h3><table class="clues"><tbody>${r.questions.filter((q) => q.category === c).sort((a, b) => a.value - b.value)
           .map((q) => `<tr><td class="val">$${esc(q.value)}</td><td><div class="q">${esc(q.q)}</div><div class="ans">Response: <b>What is ${esc(q.answer)}?</b></div></td></tr>`).join('')}</tbody></table>`).join('');
-    } else if (r.style === 'blank') {
+    } else if (r.style === 'blank' || r.style === 'qa') {
       body = '<ol class="qs">' + r.questions.map((q) => `<li><div class="q">${esc(q.q)}</div><div class="ans">Answer: <b>${esc(q.answer)}</b></div></li>`).join('') + '</ol>';
     } else {
       body = '<ol class="qs media">' + r.questions.map((q) => `
-        <li>${r.style === 'picture' && q.media && q.media.thumb ? `<img src="${esc(q.media.thumb)}" alt="">` : ''}
+        <li>${r.style === 'picture' && q.media && q.media.thumb ? `<img src="${esc(q.media.thumb)}" alt="">` : (r.style === 'picture' && q.media && q.media.kind === 'clip' ? '<div class="clipbox">🎬</div>' : '')}
           <div><div class="q">${esc(q.q)}</div>
           <div class="ans">Answer: <b>${esc(q.answer)}</b></div>
           ${q.fileName ? `<div class="tag">File: ${esc(q.fileName)}</div>` : ''}</div></li>`).join('') + '</ol>';
@@ -286,6 +333,7 @@
       .clues td { border-bottom: 1px solid #ddd; padding: 6px 4px; vertical-align: top; page-break-inside: avoid; } .clues .val { width: 60px; font-weight: 800; color: #b8860b; }
       .media > li { display: flex; gap: 12px; align-items: flex-start; }
       .media img { width: 120px; height: 90px; object-fit: cover; border-radius: 4px; border: 1px solid #ccc; }
+      .clipbox { width: 120px; height: 90px; border-radius: 4px; border: 1px solid #ccc; display: flex; align-items: center; justify-content: center; font-size: 30px; background: #f3f3f3; }
       footer { margin-top: 24px; color: #888; font-size: 9pt; }
     </style></head><body>
       <header><h1>Host Sheet</h1><div>${esc(date)} · ${rounds.length} round${rounds.length === 1 ? '' : 's'} · Made with Quiz Parts Pro</div></header>
@@ -308,7 +356,7 @@
       lines.push(`${idx + 1}. ${q.q}${q.type === 'tf' ? ' (True or False)' : ''}`);
       if (q.type === 'mc') q.choices.forEach((c, i) => lines.push(`   ${LETTERS[i]}) ${c}`));
       if (withAnswers) {
-        const i = q.type === 'mc' ? q.choices.indexOf(q.answer) : -1;
+        const i = q.type === 'mc' ? (q.correctIdx != null ? q.correctIdx : q.choices.indexOf(q.answer)) : -1;
         lines.push(`   Answer: ${i >= 0 ? LETTERS[i] + ') ' : ''}${q.answer}`);
       }
       return lines.join('\n');
@@ -350,6 +398,9 @@
     uid,
     shuffle,
     trivia: genTrivia,
+    custom: genCustom,
+    emptyQuestion,
+    emptyJeopardyCategory,
     feud: genFeud,
     jeopardy: genJeopardy,
     blank: genBlank,

@@ -209,5 +209,47 @@
     return { items, next: more ? page + 1 : null };
   }
 
-  window.Sources = { openverseImages, openverseAudio, wikimedia, tmdb };
+  // ---------------- GIPHY ----------------
+  const cleanGifTitle = (t) => String(t || '').replace(/\s+GIF(\s+by\s+.*)?$/i, '').replace(/\s+Sticker(\s+by\s+.*)?$/i, '').trim();
+
+  async function giphy(query, { offset = 0, rating = 'pg-13', key = '', format = 'gif' } = {}) {
+    const k = String(key || '').trim();
+    if (!k) throw new Error('Add your free GIPHY key in Settings to search GIFs.');
+    const p = new URLSearchParams({ api_key: k, q: query, limit: '30', offset: String(offset), rating, lang: 'en' });
+    const data = await getJson(`https://api.giphy.com/v1/gifs/search?${p}`);
+    const items = [];
+    for (const r of data.data || []) {
+      const im = r.images || {};
+      const orig = im.original || {};
+      if (!orig.url) continue;
+      const fw = im.fixed_width || {};
+      const thumb = fw.webp || fw.url || (im.downsized && im.downsized.url) || orig.url;
+      const mp4 = orig.mp4 || (im.original_mp4 && im.original_mp4.mp4) || '';
+      const useMp4 = format === 'mp4' && mp4;
+      const title = cleanGifTitle(r.title) || 'GIF';
+      items.push({
+        key: `giphy-${r.id}`,
+        kind: 'gif',
+        title,
+        creator: (r.user && r.user.display_name) || r.username || '',
+        license: 'GIPHY clip (copyrighted)',
+        licenseCode: 'copyright',
+        sourceName: 'GIPHY',
+        sourceId: 'giphy',
+        landing: r.url || '',
+        thumb,
+        preview: orig.url,
+        url: useMp4 ? mp4 : orig.url,
+        extHint: useMp4 ? '.mp4' : '.gif',
+        width: Number(orig.width) || 0,
+        height: Number(orig.height) || 0
+      });
+    }
+    const pg = data.pagination || {};
+    const nextOffset = (Number(pg.offset) || offset) + (Number(pg.count) || 0);
+    const cap = Math.min(Number(pg.total_count) || 0, 499);
+    return { items, next: pg.count && nextOffset < cap ? nextOffset : null };
+  }
+
+  window.Sources = { openverseImages, openverseAudio, wikimedia, tmdb, giphy };
 })();

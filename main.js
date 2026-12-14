@@ -5,13 +5,14 @@ const fs = require('fs');
 const fsp = fs.promises;
 const os = require('os');
 const { spawn } = require('child_process');
+const { pathToFileURL } = require('url');
 const pkg = require('./package.json');
 
 // Filled in by the GitHub Actions build (owner/repo). Empty when running from source.
 const UPDATE_REPO = typeof pkg.updateRepo === 'string' ? pkg.updateRepo.trim() : '';
 
 const UA = `QuizPartsPro/${app.getVersion()} (Windows desktop app; trivia media finder)`;
-const API_HOSTS = new Set(['api.openverse.org', 'commons.wikimedia.org', 'api.themoviedb.org', 'opentdb.com']);
+const API_HOSTS = new Set(['api.openverse.org', 'commons.wikimedia.org', 'api.themoviedb.org', 'opentdb.com', 'api.giphy.com']);
 const MAX_DOWNLOAD_BYTES = 250 * 1024 * 1024;
 
 let win = null;
@@ -25,7 +26,9 @@ const DEFAULT_CONFIG = {
   wikiSize: 'large',      // 'large' (1280px) or 'original'
   writeCredits: true,
   subfolders: false,
-  autoUpdate: true
+  autoUpdate: true,
+  giphyKey: '',
+  gifFormat: 'gif'       // GIPHY downloads: 'gif' or 'mp4'
 };
 const appDataConfig = () => path.join(app.getPath('userData'), 'config.json');
 let portableChecked = false;
@@ -91,6 +94,24 @@ function createWindow() {
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
 
+  // Crash and freeze handling for the window.
+  win.webContents.on('render-process-gone', (_e, details) => {
+    if (details.reason === 'clean-exit') return;
+    logEntry('ERROR', 'window', `Window stopped working (${details.reason})`, `exit code ${details.exitCode}`);
+    crashDialog('Quiz Parts Pro ran into a problem and the window stopped working.', `Reason: ${details.reason}`);
+  });
+  win.on('unresponsive', async () => {
+    logEntry('WARN', 'window', 'Window stopped responding');
+    if (!win || win.isDestroyed()) return;
+    const r = await dialog.showMessageBox(win, {
+      type: 'warning', title: 'Quiz Parts Pro', message: 'Quiz Parts Pro is not responding.',
+      detail: 'You can wait for it, or reload the window. Your tray will be cleared if you reload.',
+      buttons: ['Wait', 'Reload'], defaultId: 0, cancelId: 0
+    });
+    if (r.response === 1 && win && !win.isDestroyed()) win.webContents.reload();
+  });
+  win.on('responsive', () => logEntry('INFO', 'window', 'Window is responding again'));
+
   // Right-click menu for text boxes and selected text.
   win.webContents.on('context-menu', (_e, params) => {
     const items = [];
@@ -109,8 +130,16 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  // Clips made last time aren't in the tray anymore, so clear them out.
+  fsp.rm(clipsDir(), { recursive: true, force: true }).catch(() => {});
+  createWindow();
+});
 app.on('window-all-closed', () => app.quit());
+app.on('child-process-gone', (_e, details) => {
+  if (details.reason === 'clean-exit' || details.reason === 'killed') return;
+  logEntry('ERROR', details.type || 'process', `A helper process stopped (${details.reason})`, details.name || '');
+});
 
 // ---------- helpers ----------
 function sanitizeName(name) {
@@ -239,24 +268,34 @@ ipcMain.handle('save:items', async (e, { folder, items, options }) => {
     const it = items[i];
     send({ key: it.key, status: 'saving' });
     try {
-      const u = new URL(it.url);
-      if (!/^https?:$/.test(u.protocol)) throw new Error('Unsupported link');
-
       let dir = folder;
       if (opts.subfolders) {
-        dir = path.join(folder, it.kind === 'sound' ? 'Sounds' : 'Pictures');
+        const sub = it.kind === 'sound' ? 'Sounds' : (it.kind === 'gif' || it.kind === 'clip') ? 'GIFs and Clips' : 'Pictures';
+        dir = path.join(folder, sub);
         await fsp.mkdir(dir, { recursive: true });
       }
 
-      const res = await net.fetch(u.toString(), { headers: { 'User-Agent': UA } });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const len = Number(res.headers.get('content-length') || 0);
-      if (len && len > MAX_DOWNLOAD_BYTES) throw new Error('File is too large');
-      const buf = Buffer.from(await res.arrayBuffer());
+      let buf;
+      let ext;
+      if (it.localPath) {
+        // A clip made by the clip maker: copy it from the app's clip folder.
+        const real = path.resolve(it.localPath);
+        if (path.dirname(real) !== path.resolve(clipsDir())) throw new Error('Clip not found');
+        buf = await fsp.readFile(real);
+        ext = path.extname(real) || it.extHint || '.bin';
+      } else {
+        const u = new URL(it.url);
+        if (!/^https?:$/.test(u.protocol)) throw new Error('Unsupported link');
+        const res = await net.fetch(u.toString(), { headers: { 'User-Agent': UA } });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const len = Number(res.headers.get('content-length') || 0);
+        if (len && len > MAX_DOWNLOAD_BYTES) throw new Error('File is too large');
+        buf = Buffer.from(await res.arrayBuffer());
+        ext = pickExt(res.url || it.url, res.headers.get('content-type'), it.extHint);
+      }
       if (buf.length > MAX_DOWNLOAD_BYTES) throw new Error('File is too large');
       if (buf.length === 0) throw new Error('Empty file');
 
-      const ext = pickExt(res.url || it.url, res.headers.get('content-type'), it.extHint);
       const target = await uniquePath(dir, sanitizeName(it.fileBase || it.title), ext);
       await fsp.writeFile(target, buf);
 
@@ -447,3 +486,280 @@ ipcMain.handle('update:install', async (e) => {
     return { ok: false, error: err.message || String(err), page: u.page };
   }
 });
+
+// ---------- clip maker (FFmpeg) ----------
+function clipsDir() { return path.join(app.getPath('userData'), 'clips'); }
+
+function ffmpegPath() {
+  try {
+    let p = require('ffmpeg-static');
+    if (!p) return null;
+    p = p.replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep).replace('app.asar/', 'app.asar.unpacked/');
+    return fs.existsSync(p) ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+const chosenVideos = new Set();
+let clipProc = null;
+
+ipcMain.handle('clip:available', () => !!ffmpegPath());
+
+ipcMain.handle('video:choose', async () => {
+  const res = await dialog.showOpenDialog(win, {
+    title: 'Choose a video',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Videos', extensions: ['mp4', 'mkv', 'mov', 'avi', 'webm', 'm4v', 'wmv', 'flv', 'mpg', 'mpeg', 'ts', 'm2ts'] },
+      { name: 'All files', extensions: ['*'] }
+    ]
+  });
+  if (res.canceled || !res.filePaths.length) return null;
+  const p = res.filePaths[0];
+  chosenVideos.add(p);
+  return { path: p, url: pathToFileURL(p).href, name: path.basename(p) };
+});
+
+ipcMain.handle('clip:cancel', () => { if (clipProc) { try { clipProc.kill(); } catch { /* ignore */ } } });
+
+ipcMain.handle('clip:make', async (e, o) => {
+  const ff = ffmpegPath();
+  if (!ff) return { ok: false, error: "The clip maker can't find FFmpeg. Reinstall the app, or use a build from GitHub Actions." };
+  if (clipProc) return { ok: false, error: 'Already making a clip.' };
+  if (!o || !chosenVideos.has(o.input)) return { ok: false, error: 'Choose the video again.' };
+
+  const start = Math.max(0, Number(o.start) || 0);
+  const dur = (Number(o.end) || 0) - start;
+  const isGif = o.format !== 'mp4';
+  if (!(dur >= 0.2)) return { ok: false, error: 'The end time has to be after the start time.' };
+  if (dur > 180) return { ok: false, error: 'Keep clips under 3 minutes.' };
+  if (isGif && dur > 30) return { ok: false, error: 'GIFs longer than 30 seconds get huge. Make it shorter, or choose MP4.' };
+
+  await fsp.mkdir(clipsDir(), { recursive: true });
+  const out = path.join(clipsDir(), `clip-${Date.now()}${isGif ? '.gif' : '.mp4'}`);
+  const width = o.width === 'original' ? 0 : (parseInt(o.width, 10) || 480);
+  const fps = [10, 12, 15, 20, 24, 30].includes(Number(o.fps)) ? Number(o.fps) : 15;
+  const scale = width ? `scale='min(${width},iw)':-2:flags=lanczos` : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
+
+  const args = ['-hide_banner', '-y', '-ss', start.toFixed(3), '-t', dur.toFixed(3), '-i', o.input];
+  if (isGif) {
+    args.push('-vf', `fps=${fps},${scale},split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4`, '-loop', '0', out);
+  } else {
+    args.push('-vf', scale, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', '-movflags', '+faststart');
+    if (o.sound === 'off') args.push('-an');
+    else args.push('-c:a', 'aac', '-b:a', '160k');
+    args.push(out);
+  }
+
+  return new Promise((resolve) => {
+    let tail = '';
+    clipProc = spawn(ff, args, { windowsHide: true });
+    clipProc.stderr.on('data', (chunk) => {
+      const text = chunk.toString();
+      tail = (tail + text).slice(-2000);
+      const m = text.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/);
+      if (m && !e.sender.isDestroyed()) {
+        const t = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+        e.sender.send('clip:progress', { pct: Math.min(99, Math.round((t / dur) * 100)) });
+      }
+    });
+    clipProc.on('error', (err) => {
+      clipProc = null;
+      resolve({ ok: false, error: err.message || 'FFmpeg could not start.' });
+    });
+    clipProc.on('close', async (code) => {
+      clipProc = null;
+      if (code !== 0) {
+        fsp.unlink(out).catch(() => {});
+        const last = tail.trim().split(/\r?\n/).slice(-2).join(' ');
+        resolve({ ok: false, error: code === null ? 'Cancelled.' : `FFmpeg couldn't make the clip. ${last}`.trim() });
+        return;
+      }
+      try {
+        const st = await fsp.stat(out);
+        resolve({ ok: true, path: out, url: pathToFileURL(out).href, size: st.size, format: isGif ? 'gif' : 'mp4' });
+      } catch {
+        resolve({ ok: false, error: 'The clip was not created.' });
+      }
+    });
+  });
+});
+
+// ---------- error log, crash handling and bug reports ----------
+const LOG_MAX = 512 * 1024;   // trim the log when it passes this size
+const LOG_KEEP = 256 * 1024;  // ...down to roughly this much
+function logFile() { return path.join(app.getPath('userData'), 'logs', 'quiz-parts-pro.log'); }
+
+function redact(text) {
+  let t = String(text ?? '');
+  try {
+    const cfg = readConfig();
+    for (const k of [cfg.tmdbKey, cfg.giphyKey]) {
+      if (k && String(k).length >= 6) t = t.split(String(k)).join('[hidden key]');
+    }
+  } catch { /* ignore */ }
+  t = t.replace(/(api_key=)(?!\[hidden key\])[^&\s"']+/gi, '$1[hidden key]');
+  t = t.replace(/(Bearer\s+)[\w.-]+/g, '$1[hidden key]');
+  try {
+    const home = os.homedir();
+    if (home) t = t.split(home).join('%USERPROFILE%');
+    const user = os.userInfo().username;
+    if (user && user.length >= 2) t = t.replace(new RegExp(`([\\\\/])${user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([\\\\/])`, 'gi'), '$1<user>$2');
+  } catch { /* ignore */ }
+  return t;
+}
+
+let logBusy = Promise.resolve();
+function logEntry(level, source, message, details) {
+  const stamp = new Date().toISOString();
+  let line = `${stamp} [${String(level).toUpperCase()}] [${source}] v${app.getVersion()} ${redact(message).replace(/\s*\n\s*/g, ' ')}`;
+  if (details) {
+    const d = redact(details).split(/\r?\n/).slice(0, 25).map((l) => '    ' + l.slice(0, 400)).join('\n');
+    if (d.trim()) line += '\n' + d;
+  }
+  line += '\n';
+  logBusy = logBusy.then(async () => {
+    try {
+      const f = logFile();
+      await fsp.mkdir(path.dirname(f), { recursive: true });
+      await fsp.appendFile(f, line, 'utf8');
+      const st = await fsp.stat(f);
+      if (st.size > LOG_MAX) {
+        const all = await fsp.readFile(f, 'utf8');
+        let cut = all.slice(-LOG_KEEP);
+        const nl = cut.search(/\n\d{4}-\d{2}-\d{2}T/);
+        if (nl >= 0) cut = cut.slice(nl + 1);
+        await fsp.writeFile(f, cut, 'utf8');
+      }
+    } catch { /* logging must never crash the app */ }
+  });
+  return logBusy;
+}
+
+async function readLogTail(maxEntries) {
+  try {
+    const all = await fsp.readFile(logFile(), 'utf8');
+    const entries = all.split(/\n(?=\d{4}-\d{2}-\d{2}T)/).map((e) => e.trimEnd()).filter(Boolean);
+    return entries.slice(-maxEntries);
+  } catch {
+    return [];
+  }
+}
+
+function envInfo() {
+  return {
+    version: app.getVersion(),
+    kind: process.env.PORTABLE_EXECUTABLE_DIR ? 'portable' : (app.isPackaged ? 'installed' : 'running from source'),
+    windows: `${os.type()} ${os.release()} (${process.arch})`,
+    electron: process.versions.electron
+  };
+}
+
+async function buildBugReport({ description, steps, crash } = {}) {
+  const env = envInfo();
+  const desc = String(description || '').trim();
+  const firstLine = desc.split(/\r?\n/)[0].slice(0, 70);
+  const title = crash ? `Crash: ${String(crash).slice(0, 70)}` : (firstLine ? `Bug: ${firstLine}` : 'Bug report');
+  const head = [
+    '**What happened?**',
+    desc || (crash ? `The app crashed: ${crash}` : '_Describe what happened here._'),
+    '',
+    '**Steps to reproduce**',
+    String(steps || '').trim() || '1. \n2. \n3. ',
+    '',
+    '---',
+    `**App:** Quiz Parts Pro v${env.version} (${env.kind})`,
+    `**Windows:** ${env.windows}`,
+    `**Electron:** ${env.electron}`,
+    ''
+  ].join('\n');
+  // GitHub links have a length limit, so include as many recent log entries as fit.
+  let entries = await readLogTail(15);
+  const make = (list) => head + (list.length
+    ? `\n<details><summary>Recent log (${list.length} entries)</summary>\n\n\`\`\`\n${list.join('\n')}\n\`\`\`\n</details>\n`
+    : '\n_No log entries._\n');
+  let body = make(entries);
+  while (encodeURIComponent(body).length > 6500 && entries.length) {
+    entries = entries.slice(1);
+    body = make(entries);
+  }
+  if (encodeURIComponent(body).length > 6500) body = head.slice(0, 2000);
+  return { title: redact(title), body: redact(body) };
+}
+
+function issueUrl(report) {
+  if (!UPDATE_REPO || !/^[\w.-]+\/[\w.-]+$/.test(UPDATE_REPO)) return '';
+  const p = new URLSearchParams({ title: report.title, body: report.body, labels: 'bug' });
+  return `https://github.com/${UPDATE_REPO}/issues/new?${p}`;
+}
+
+let crashDialogOpen = false;
+async function crashDialog(message, detail) {
+  if (crashDialogOpen) return;
+  crashDialogOpen = true;
+  try {
+    const parent = win && !win.isDestroyed() ? win : null;
+    const opts = {
+      type: 'error', title: 'Quiz Parts Pro', message,
+      detail: `${detail || ''}\n\nThe details were saved to the error log.`.trim(),
+      buttons: ['Reload', 'Report bug', 'Quit'], defaultId: 0, cancelId: 0
+    };
+    const r = parent ? await dialog.showMessageBox(parent, opts) : await dialog.showMessageBox(opts);
+    if (r.response === 1) {
+      const report = await buildBugReport({ crash: `${message} ${detail || ''}`.trim() });
+      const url = issueUrl(report);
+      if (url) await shell.openExternal(url);
+      else clipboard.writeText(`${report.title}\n\n${report.body}`);
+    }
+    if (r.response === 2) { app.quit(); return; }
+    if (win && !win.isDestroyed()) win.webContents.reload();
+    else createWindow();
+  } finally {
+    crashDialogOpen = false;
+  }
+}
+
+process.on('uncaughtException', (err) => {
+  logEntry('ERROR', 'main', err && err.message ? err.message : String(err), err && err.stack);
+  if (app.isReady()) crashDialog('Quiz Parts Pro ran into an unexpected problem.', err && err.message);
+});
+process.on('unhandledRejection', (reason) => {
+  const err = reason instanceof Error ? reason : new Error(String(reason));
+  logEntry('ERROR', 'main', `Unhandled: ${err.message}`, err.stack);
+});
+
+ipcMain.handle('log:write', (_e, entry) => {
+  const e = entry || {};
+  const level = ['INFO', 'WARN', 'ERROR'].includes(String(e.level).toUpperCase()) ? String(e.level).toUpperCase() : 'INFO';
+  const ctx = e.context ? ` (${String(e.context).slice(0, 120)})` : '';
+  return logEntry(level, 'app', String(e.message || '').slice(0, 1000) + ctx, e.details ? String(e.details).slice(0, 6000) : '');
+});
+ipcMain.handle('log:read', async (_e, n) => (await readLogTail(Math.min(Math.max(Number(n) || 200, 1), 1000))).join('\n'));
+ipcMain.handle('log:clear', async () => {
+  await logBusy;
+  try { await fsp.writeFile(logFile(), '', 'utf8'); } catch { /* ignore */ }
+  return true;
+});
+ipcMain.handle('log:open', async () => {
+  const f = logFile();
+  try { await fsp.mkdir(path.dirname(f), { recursive: true }); await fsp.access(f); shell.showItemInFolder(f); }
+  catch { await shell.openPath(path.dirname(f)); }
+});
+ipcMain.handle('bug:preview', async (_e, data) => {
+  const r = await buildBugReport(data || {});
+  return { ...r, canOpen: !!issueUrl(r) };
+});
+ipcMain.handle('bug:open', async (_e, data) => {
+  const r = await buildBugReport(data || {});
+  const url = issueUrl(r);
+  if (!url) {
+    clipboard.writeText(`${r.title}\n\n${r.body}`);
+    return { ok: false, copied: true };
+  }
+  await shell.openExternal(url);
+  logEntry('INFO', 'app', 'Opened a bug report on GitHub');
+  return { ok: true };
+});
+
+app.whenReady().then(() => logEntry('INFO', 'main', `App started (${envInfo().kind}, ${envInfo().windows})`));

@@ -1,9 +1,10 @@
 // Quiz Parts Pro — renderer app logic.
 (function () {
-  const { PICTURES, SOUNDS, LICENSES, SOURCE_NAMES, SOUND_PROVIDERS } = window.CATALOG;
+  const { PICTURES, SOUNDS, GIFS, GIF_RATINGS, LICENSES, SOURCE_NAMES, SOUND_PROVIDERS } = window.CATALOG;
   const $ = (id) => document.getElementById(id);
 
-  const CATS = { pictures: PICTURES, sounds: SOUNDS, questions: QGen.STYLES };
+  const CATS = { pictures: PICTURES, sounds: SOUNDS, gifs: GIFS, questions: QGen.STYLES.filter((st) => !st.hidden) };
+  const VISUAL_KINDS = new Set(['picture', 'gif', 'clip']);
 
   const state = {
     folder: '',
@@ -13,6 +14,30 @@
     tray: new Map(),
     saving: false
   };
+
+  // ---------- error catching ----------
+  function currentContext() {
+    const ts = state.tabs[state.tab];
+    return ts ? `${state.tab} / ${ts.sel.cat}` : state.tab;
+  }
+  function logProblem(level, message, details) {
+    try { window.qp.log({ level, message, details: details || '', context: currentContext() }); } catch { /* ignore */ }
+  }
+  let lastErrorToast = 0;
+  function problemToast() {
+    if (Date.now() - lastErrorToast < 6000) return;
+    lastErrorToast = Date.now();
+    toast('Something went wrong. It was saved to the error log.', { label: 'Report bug', run: () => openBugModal() });
+  }
+  window.addEventListener('error', (e) => {
+    logProblem('ERROR', e.message || 'Script error', (e.error && e.error.stack) || `${e.filename || ''}:${e.lineno || ''}`);
+    problemToast();
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    const r = e.reason;
+    logProblem('ERROR', `Unhandled: ${(r && r.message) || String(r)}`, r && r.stack);
+    problemToast();
+  });
 
   // ---------- small helpers ----------
   function el(tag, cls, text) {
@@ -57,12 +82,13 @@
   }
 
   function makeTabState(tab) {
-    const cat = CATS[tab][0];
-    const container = el('div', tab === 'pictures' ? 'grid' : tab === 'sounds' ? 'list' : 'qwrap');
+    const cat = CATS[tab].find((c) => !c.clipMaker) || CATS[tab][0];
+    const container = el('div', tab === 'sounds' ? 'list' : tab === 'questions' ? 'qwrap' : 'grid');
     container.hidden = tab !== state.tab;
     $('results').append(container);
     return {
-      sel: { cat: cat.id, filters: defaultFilters(cat), source: 'all', license: 'any', text: '' },
+      sel: { cat: cat.id, filters: defaultFilters(cat), source: 'all', license: 'any', rating: 'pg-13', text: '' },
+      clip: null,
       container,
       seen: new Set(),
       count: 0,
@@ -95,7 +121,7 @@
       placeholder: isQ ? 'Search styles…' : 'Search categories…',
       onChange: (id) => {
         const next = CATS[state.tab].find((c) => c.id === id);
-        ts.sel = { cat: id, filters: defaultFilters(next), source: 'all', license: ts.sel.license, text: '' };
+        ts.sel = { cat: id, filters: defaultFilters(next), source: 'all', license: ts.sel.license, rating: ts.sel.rating, text: '' };
         $('searchText').value = '';
         buildFilterBar();
         runSearch(true);
@@ -116,9 +142,22 @@
       row.append(dd.el);
     }
 
-    $('searchBtn').textContent = isQ ? '✨ Generate' : 'Search';
-    if (isQ) {
-      $('searchText').placeholder = 'Round name (optional)';
+    $('searchBtn').textContent = isQ ? '✨ Generate' : cat.clipMaker ? '🎬 Make clip' : 'Search';
+    if (isQ || cat.clipMaker) {
+      $('searchText').placeholder = isQ ? 'Round name (optional)' : 'Clip name (optional)';
+      $('searchText').value = ts.sel.text;
+      return;
+    }
+
+    if (state.tab === 'gifs') {
+      row.append(el('div', 'filter-sep'));
+      const rateDd = new SearchDropdown({
+        label: 'Rating', options: GIF_RATINGS, value: ts.sel.rating, noAny: true,
+        onChange: (id) => { ts.sel.rating = id; runSearch(true); }
+      });
+      row.append(rateDd.el);
+      row.append(el('span', 'giphy-attrib', 'Powered by GIPHY'));
+      $('searchText').placeholder = `Search ${cat.name} GIFs…`;
       $('searchText').value = ts.sel.text;
       return;
     }
@@ -174,6 +213,7 @@
 
   function activeSources(cat, sel) {
     if (state.tab === 'sounds') return ['openverse'];
+    if (state.tab === 'gifs') return ['giphy'];
     let list = sel.source === 'all' ? cat.sources.slice() : [sel.source];
     return list;
   }
@@ -190,6 +230,11 @@
     if (src === 'wikimedia') {
       return Sources.wikimedia(query, {
         offset: cursor, license, filetype: cat.wikiFiletype || 'bitmap', size: state.config.wikiSize || 'large'
+      });
+    }
+    if (src === 'giphy') {
+      return Sources.giphy(query, {
+        offset: cursor, rating: sel.rating || 'pg-13', key: state.config.giphyKey, format: state.config.gifFormat || 'gif'
       });
     }
     if (src === 'tmdb') {
@@ -246,6 +291,8 @@
 
   async function runSearch(reset) {
     if (state.tab === 'questions') { renderDraft(); return; }
+    if (state.tab === 'gifs' && currentCat().clipMaker) { if (reset) renderClipMaker(); return; }
+    if (state.tab === 'gifs') T().container.className = 'grid';
     const tab = state.tab;
     const ts = state.tabs[tab];
     const cat = currentCat();
@@ -267,8 +314,12 @@
         sources = sources.filter((s) => s !== 'tmdb');
         notices.push('Movie posters and scenes come from TMDB — add your free key in Settings.');
       }
+      if (sources.includes('giphy') && !String(state.config.giphyKey || '').trim()) {
+        sources = [];
+        notices.push('GIFs come from GIPHY — add your free key in Settings.');
+      }
       for (const s of sources) {
-        ts.cursors[s] = s === 'wikimedia' ? 0 : 1;
+        ts.cursors[s] = (s === 'wikimedia' || s === 'giphy') ? 0 : 1;
         ts.queries[s] = { q, fallback };
       }
     }
@@ -289,7 +340,7 @@
       const settled = await Promise.allSettled(live.map(async (s) => {
         const qinfo = ts.queries[s];
         let res = await fetchFrom(s, ts.cursors[s], qinfo.q, cat, sel);
-        const firstPage = s === 'wikimedia' ? ts.cursors[s] === 0 : ts.cursors[s] === 1;
+        const firstPage = (s === 'wikimedia' || s === 'giphy') ? ts.cursors[s] === 0 : ts.cursors[s] === 1;
         if (!res.items.length && firstPage && qinfo.fallback) {
           qinfo.q = qinfo.fallback;
           qinfo.fallback = null;
@@ -328,7 +379,10 @@
     }
 
     ts.loading = false;
-    if (errors.length) notices.push(`Some sources had trouble — ${errors.join(' · ')}`);
+    if (errors.length) {
+      notices.push(`Some sources had trouble — ${errors.join(' · ')}`);
+      logProblem('WARN', 'Search problem', errors.join('\n'));
+    }
     ts.notice = notices.join('  ');
     if (tab === state.tab) {
       setNotice(ts.notice, notices.some((n) => n.includes('Settings')) ? { label: 'Open Settings', run: openSettings } : null);
@@ -471,7 +525,7 @@
     $('saveBtn').textContent = state.saving ? 'Saving…' : `💾 Save${state.tray.size ? ' ' + state.tray.size : ''}`;
 
     if (!state.tray.size) {
-      box.append(el('div', 'tray-empty muted', 'Click pictures, sounds or question rounds to add them here.'));
+      box.append(el('div', 'tray-empty muted', 'Click pictures, sounds, GIFs or question rounds to add them here.'));
       return;
     }
     for (const it of state.tray.values()) {
@@ -487,12 +541,14 @@
         chip.append(el('div', 'tnote tround', st.icon));
         chip.addEventListener('click', (e) => { if (!e.target.closest('.tremove')) editRoundFromTray(it.key); });
         chip.append(el('div', 'tname', `${it.title} (${it.questions.length})`));
-      } else if (it.kind === 'picture') {
+      } else if (VISUAL_KINDS.has(it.kind) && it.thumb) {
         const img = document.createElement('img');
         img.src = it.thumb;
         img.alt = '';
         img.referrerPolicy = 'no-referrer';
         chip.append(img);
+      } else if (it.kind === 'clip') {
+        chip.append(el('div', 'tnote tclip', '🎬'));
       } else {
         chip.append(el('div', 'tnote', '♪'));
       }
@@ -528,7 +584,7 @@
     const pad = (i) => String(i + 1).padStart(2, '0');
 
     const toPayload = (it, key, fileBase) => ({
-      key, kind: it.kind, url: it.url, title: it.title, fileBase: fileBase || it.fileBase || '',
+      key, kind: it.kind, url: it.url || '', localPath: it.localPath || '', title: it.title, fileBase: fileBase || it.fileBase || '',
       creator: it.creator, license: it.license, sourceName: it.sourceName, landing: it.landing, extHint: it.extHint || ''
     });
     const media = plain.map((it) => toPayload(it, it.key));
@@ -589,6 +645,7 @@
     if (!res || !res.ok) {
       for (const it of state.tray.values()) it.status = '';
       toast((res && res.error) || 'Saving failed.');
+      logProblem('ERROR', 'Saving failed', (res && res.error) || '');
       renderTray();
       return;
     }
@@ -608,13 +665,17 @@
       } else {
         rounds.forEach((r) => { r.status = 'error'; r.error = (sheet && sheet.error) || 'Host sheet failed'; });
         sheetMsg = ` The host sheet failed${sheet && sheet.error ? ': ' + sheet.error : ''}.`;
+        logProblem('ERROR', 'Host sheet failed', (sheet && sheet.error) || '');
       }
     }
     renderTray();
 
     const total = plainResults.length;
     let msg = total ? `Saved ${ok.length} of ${total} file${total === 1 ? '' : 's'}.` : 'Saved.';
-    if (bad.length) msg += ` ${bad.length} failed and are still in the tray (hover to see why).`;
+    if (bad.length) {
+      msg += ` ${bad.length} failed and are still in the tray (hover to see why).`;
+      logProblem('WARN', `${bad.length} file(s) failed to save`, bad.map((b) => `${(state.tray.get(b.key) || {}).title || b.key}: ${b.error}`).join('\n'));
+    }
     if (roundMediaFails) msg += ` ${roundMediaFails} round file${roundMediaFails === 1 ? '' : 's'} could not download.`;
     toast(msg + sheetMsg, { label: 'Open folder', run: () => window.qp.openFolder(state.folder) });
   }
@@ -642,6 +703,7 @@
       case 'blank': return `Fill in the Blank${pick('category') ? ': ' + pick('category') : ''}`;
       case 'picture': return 'Picture Round';
       case 'sound': return 'Sound Round';
+      case 'custom': return ({ qa: 'My Questions', mc: 'My Multiple Choice', tf: 'My True or False', feud: 'My Family Feud', jeopardy: 'My Jeopardy Board' })[o.format] || 'My Questions';
       default: return st.name;
     }
   }
@@ -653,11 +715,15 @@
     const o = { ...ts.sel.filters };
     let questions = null;
 
-    if (st.id === 'picture' || st.id === 'sound') {
-      const kind = st.id === 'picture' ? 'picture' : 'sound';
-      const items = [...state.tray.values()].filter((i) => i.kind === kind);
+    let style = st.id;
+    if (st.id === 'custom') {
+      const made = QGen.custom(o);
+      style = made.style;
+      questions = made.questions;
+    } else if (st.id === 'picture' || st.id === 'sound') {
+      const items = [...state.tray.values()].filter((i) => (st.id === 'picture' ? VISUAL_KINDS.has(i.kind) : i.kind === 'sound'));
       if (!items.length) {
-        toast(`Add some ${kind === 'picture' ? 'pictures' : 'sounds'} to the tray first, then come back and press Generate.`);
+        toast(`Add some ${st.id === 'picture' ? 'pictures, GIFs or clips' : 'sounds'} to the tray first, then come back and press Generate.`);
         return;
       }
       questions = QGen.mediaRound(items, o.prompt, st.id === 'picture' ? 'Picture' : 'Sound');
@@ -672,6 +738,7 @@
         else if (st.id === 'blank') questions = QGen.blank(o);
       } catch (e) {
         toast(e.message || 'Could not generate questions.');
+        logProblem('WARN', `Generating ${st.name} failed: ${e.message || e}`, e && e.stack);
       } finally {
         ts.loading = false;
         updateLoadUi();
@@ -683,7 +750,7 @@
     ts.draft = {
       key: 'round-' + QGen.uid(),
       kind: 'round',
-      style: st.id,
+      style,
       title: (ts.sel.text || '').trim() || defaultRoundTitle(st, o),
       questions
     };
@@ -722,7 +789,9 @@
     card.append(head);
 
     const body = el('div', 'qbody');
-    if (d.style === 'picture' && q.media) {
+    if (d.style === 'picture' && q.media && !q.media.thumb) {
+      body.append(el('div', 'qthumb qclip', '🎬'));
+    } else if (d.style === 'picture' && q.media) {
       const img = document.createElement('img');
       img.className = 'qthumb';
       img.src = q.media.thumb;
@@ -741,6 +810,7 @@
     const ta = document.createElement('textarea');
     ta.className = 'qtext';
     ta.value = q.q;
+    ta.placeholder = d.style === 'jeopardy' ? 'Type the clue…' : d.style === 'feud' ? 'Type the survey question…' : 'Type the question…';
     autoRows(ta);
     ta.addEventListener('input', () => { q.q = ta.value; autoRows(ta); });
     main.append(ta);
@@ -748,22 +818,23 @@
     if (d.style === 'trivia') {
       const ch = el('div', 'choices');
       const name = 'c-' + q.id;
+      const isCorrect = (ci) => (q.correctIdx != null ? ci === q.correctIdx : q.choices[ci] === q.answer);
       q.choices.forEach((c, ci) => {
-        const row = el('label', 'choice' + (c === q.answer ? ' is-correct' : ''));
+        const row = el('label', 'choice' + (isCorrect(ci) ? ' is-correct' : ''));
         const r = document.createElement('input');
         r.type = 'radio';
         r.name = name;
-        r.checked = c === q.answer;
+        r.checked = isCorrect(ci);
         r.title = 'Mark as the correct answer';
-        r.addEventListener('change', () => { q.answer = q.choices[ci]; renderDraft(); });
+        r.addEventListener('change', () => { q.correctIdx = ci; q.answer = q.choices[ci]; renderDraft(); });
         row.append(r);
         if (q.type === 'tf') row.append(el('span', null, c));
         else {
           row.append(textInput(c, 'qinput', (v) => {
-            const wasAnswer = q.choices[ci] === q.answer;
+            const wasAnswer = isCorrect(ci);
             q.choices[ci] = v;
             if (wasAnswer) q.answer = v;
-          }));
+          }, `Choice ${'ABCD'[ci] || ci + 1}`));
         }
         ch.append(row);
       });
@@ -872,12 +943,44 @@
         }));
         group.append(gh);
         d.questions.forEach((q, i) => { if (q.category === cat) group.append(questionCard(d, q, i)); });
+        const addClue = el('button', 'btn add-q', '＋ Add clue');
+        addClue.addEventListener('click', () => {
+          const vals = d.questions.filter((q) => q.category === cat).map((q) => Number(q.value) || 0);
+          const value = (vals.length ? Math.max(...vals) : 0) + 200;
+          const lastIdx = d.questions.map((q) => q.category).lastIndexOf(cat);
+          d.questions.splice(lastIdx + 1, 0, { id: QGen.uid(), category: cat, value, q: '', answer: '' });
+          renderDraft();
+        });
+        group.append(addClue);
         c.append(group);
       }
+      const addCat = el('button', 'btn add-q', '＋ Add category');
+      addCat.addEventListener('click', () => {
+        d.questions.push(...QGen.emptyJeopardyCategory(`Category ${cats.length + 1}`));
+        renderDraft();
+      });
+      c.append(addCat);
     } else {
       const list = el('div', 'qlist');
       d.questions.forEach((q, i) => list.append(questionCard(d, q, i)));
       c.append(list);
+      if (d.style !== 'picture' && d.style !== 'sound') {
+        const adds = el('div', 'add-row');
+        const addOne = (label, kind) => {
+          const b = el('button', 'btn add-q', label);
+          b.addEventListener('click', () => {
+            d.questions.push(QGen.emptyQuestion(d.style, kind));
+            renderDraft();
+            const last = c.querySelector('.qlist .qcard:last-child .qtext');
+            if (last) { last.focus(); last.scrollIntoView({ block: 'center' }); }
+          });
+          adds.append(b);
+        };
+        if (d.style === 'trivia') { addOne('＋ Multiple choice question', 'mc'); addOne('＋ True or false question', 'tf'); }
+        else if (d.style === 'feud') addOne('＋ Add survey question');
+        else addOne('＋ Add question');
+        c.append(adds);
+      }
     }
   }
 
@@ -941,6 +1044,10 @@
     $('tmdbKey').type = 'password';
     $('tmdbShow').textContent = 'Show';
     $('wikiSize').value = c.wikiSize || 'large';
+    $('giphyKey').value = c.giphyKey || '';
+    $('giphyKey').type = 'password';
+    $('giphyShow').textContent = 'Show';
+    $('gifFormat').value = c.gifFormat || 'gif';
     $('writeCredits').checked = c.writeCredits !== false;
     $('subfolders').checked = !!c.subfolders;
     $('autoUpdate').checked = c.autoUpdate !== false;
@@ -957,8 +1064,11 @@
 
   async function saveSettings() {
     const before = state.config.tmdbKey || '';
+    const beforeGif = `${state.config.giphyKey || ''}|${state.config.gifFormat || 'gif'}`;
     state.config = await window.qp.setConfig({
       tmdbKey: $('tmdbKey').value.trim(),
+      giphyKey: $('giphyKey').value.trim(),
+      gifFormat: $('gifFormat').value,
       wikiSize: $('wikiSize').value,
       writeCredits: $('writeCredits').checked,
       subfolders: $('subfolders').checked,
@@ -968,6 +1078,10 @@
     toast('Settings saved.');
     if (before !== (state.config.tmdbKey || '') && state.tab === 'pictures' && currentCat().sources.includes('tmdb')) {
       runSearch(true);
+    }
+    if (beforeGif !== `${state.config.giphyKey || ''}|${state.config.gifFormat || 'gif'}` && state.tabs.gifs) {
+      state.tabs.gifs.searched = false;
+      if (state.tab === 'gifs') runSearch(true);
     }
   }
 
@@ -998,6 +1112,7 @@
     if (!state.tabs.pictures) {
       state.tabs.pictures = makeTabState('pictures');
       state.tabs.sounds = makeTabState('sounds');
+      state.tabs.gifs = makeTabState('gifs');
       state.tabs.questions = makeTabState('questions');
       buildFilterBar();
       runSearch(true);
@@ -1017,6 +1132,332 @@
     else if (!ts.searched) runSearch(true);
     else updateLoadUi();
     $('results').scrollTop = 0;
+  }
+
+  // ---------- clip maker ----------
+  function parseTime(v) {
+    const str = String(v || '').trim();
+    if (!str) return NaN;
+    const parts = str.split(':').map((x) => x.trim());
+    if (parts.some((x) => x === '' || isNaN(Number(x)))) return NaN;
+    return parts.reduce((acc, x) => acc * 60 + Number(x), 0);
+  }
+  function fmtTime(sec) {
+    if (!isFinite(sec) || sec < 0) sec = 0;
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = (sec % 60).toFixed(1).padStart(4, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+  }
+  function fmtSize(bytes) {
+    if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
+    return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+  }
+
+  function clipState() {
+    const ts = state.tabs.gifs;
+    if (!ts.clip) {
+      ts.clip = { path: '', url: '', name: '', start: 0, end: 5, duration: 0, made: [], busy: false, videoEl: null, available: null };
+    }
+    return ts.clip;
+  }
+
+  function clipVideoEl(cs) {
+    if (cs.videoEl) return cs.videoEl;
+    const v = document.createElement('video');
+    v.className = 'clip-video';
+    v.controls = true;
+    v.preload = 'metadata';
+    v.addEventListener('loadedmetadata', () => {
+      cs.duration = v.duration || 0;
+      if (cs.end > cs.duration || cs.end <= cs.start) cs.end = Math.min(cs.duration, cs.start + 5);
+      updateClipFields();
+      const err = document.querySelector('.clip-preview-error');
+      if (err) err.hidden = true;
+    });
+    v.addEventListener('error', () => {
+      const err = document.querySelector('.clip-preview-error');
+      if (err) err.hidden = false;
+    });
+    v.addEventListener('timeupdate', () => {
+      if (cs.stopAt != null && v.currentTime >= cs.stopAt) { v.pause(); cs.stopAt = null; }
+      const cur = document.querySelector('.clip-current');
+      if (cur) cur.textContent = `Now: ${fmtTime(v.currentTime)}`;
+    });
+    cs.videoEl = v;
+    return v;
+  }
+
+  function updateClipFields() {
+    const cs = clipState();
+    const s = document.getElementById('clipStart');
+    const e = document.getElementById('clipEnd');
+    const len = document.getElementById('clipLen');
+    if (s && document.activeElement !== s) s.value = fmtTime(cs.start);
+    if (e && document.activeElement !== e) e.value = fmtTime(cs.end);
+    if (len) {
+      const d = cs.end - cs.start;
+      len.textContent = d > 0 ? `Length: ${d.toFixed(1)} s` : 'End must be after start';
+      len.classList.toggle('bad', !(d > 0));
+    }
+  }
+
+  function clipCard(item) {
+    const card = el('div', 'card clipcard');
+    card.dataset.key = item.key;
+    if (state.tray.has(item.key)) card.classList.add('is-selected');
+    const th = el('div', 'thumb');
+    if (item.format === 'gif') {
+      const img = document.createElement('img');
+      img.src = item.fileUrl;
+      img.alt = item.title;
+      th.append(img);
+    } else {
+      const v = document.createElement('video');
+      v.src = item.fileUrl;
+      v.muted = true;
+      v.loop = true;
+      v.autoplay = true;
+      v.playsInline = true;
+      th.append(v);
+    }
+    const meta = el('div', 'meta');
+    meta.append(
+      el('div', 'title', item.title),
+      el('div', 'sub', `${item.format.toUpperCase()} · ${item.lengthText} · ${fmtSize(item.size)}`),
+      el('span', 'lic', 'Your clip')
+    );
+    card.append(th, el('div', 'check', '✓'), meta);
+    card.addEventListener('click', () => toggleTray(item));
+    return card;
+  }
+
+  async function renderClipMaker() {
+    const ts = state.tabs.gifs;
+    const cs = clipState();
+    const c = ts.container;
+    c.className = 'clipwrap';
+    c.innerHTML = '';
+    $('loadMoreBtn').hidden = true;
+    if (cs.available === null) {
+      try { cs.available = await window.qp.clipAvailable(); } catch { cs.available = false; }
+      if (state.tab !== 'gifs' || !currentCat().clipMaker) return;
+    }
+    setNotice(cs.available
+      ? 'Pick a video you have, set the start and end, then press Make clip. Clips are added to the tray automatically.'
+      : "The clip maker needs FFmpeg, which comes with the installed app. It isn't available in this copy.");
+
+    const panel = el('div', 'clip-panel');
+    const top = el('div', 'clip-top');
+    const choose = el('button', 'btn', cs.path ? '📂 Choose a different video…' : '📂 Choose a video…');
+    choose.addEventListener('click', async () => {
+      const v = await window.qp.chooseVideo();
+      if (!v) return;
+      cs.path = v.path;
+      cs.url = v.url;
+      cs.name = v.name;
+      cs.start = 0;
+      cs.end = 5;
+      cs.duration = 0;
+      const vid = clipVideoEl(cs);
+      vid.src = v.url;
+      renderClipMaker();
+    });
+    top.append(choose, el('span', 'clip-file', cs.name || 'No video chosen'));
+    panel.append(top);
+
+    if (cs.path) {
+      const vid = clipVideoEl(cs);
+      const vwrap = el('div', 'clip-vwrap');
+      vwrap.append(vid);
+      const perr = el('div', 'clip-preview-error', "This video can't be previewed here, but you can still type the start and end times and make the clip.");
+      perr.hidden = true;
+      vwrap.append(perr);
+      panel.append(vwrap);
+
+      const times = el('div', 'clip-times');
+      const timeBox = (id, label, prop) => {
+        const box = el('div', 'clip-time');
+        box.append(el('span', 'alabel', label));
+        const inp = document.createElement('input');
+        inp.id = id;
+        inp.className = 'qinput';
+        inp.placeholder = 'm:ss.s';
+        inp.value = fmtTime(cs[prop]);
+        inp.addEventListener('change', () => {
+          const t = parseTime(inp.value);
+          if (!isNaN(t)) cs[prop] = Math.max(0, t);
+          updateClipFields();
+        });
+        const set = el('button', 'btn small-btn', '⏱ Use current time');
+        set.type = 'button';
+        set.addEventListener('click', () => { cs[prop] = vid.currentTime || 0; updateClipFields(); });
+        const go = el('button', 'btn small-btn', 'Go to');
+        go.type = 'button';
+        go.addEventListener('click', () => { vid.currentTime = cs[prop]; });
+        box.append(inp, set, go);
+        return box;
+      };
+      times.append(timeBox('clipStart', 'Start', 'start'), timeBox('clipEnd', 'End', 'end'));
+      const info = el('div', 'clip-info');
+      const playSel = el('button', 'btn small-btn', '▶ Play selection');
+      playSel.type = 'button';
+      playSel.addEventListener('click', () => {
+        if (!(cs.end > cs.start)) return;
+        vid.currentTime = cs.start;
+        cs.stopAt = cs.end;
+        vid.play().catch(() => {});
+      });
+      info.append(el('span', 'clip-len', ''), playSel, el('span', 'muted small clip-current', 'Now: 0:00.0'));
+      info.querySelector('.clip-len').id = 'clipLen';
+      times.append(info);
+      panel.append(times);
+
+      const prog = el('div', 'clip-progress');
+      prog.id = 'clipProgress';
+      prog.hidden = !cs.busy;
+      const bar = el('div', 'update-progress');
+      const fill = el('div', 'clip-fill');
+      fill.id = 'clipFill';
+      bar.append(fill);
+      const cancel = el('button', 'btn small-btn', 'Cancel');
+      cancel.type = 'button';
+      cancel.addEventListener('click', () => window.qp.cancelClip());
+      prog.append(el('span', null, 'Making clip…'), bar, cancel);
+      panel.append(prog);
+    }
+    c.append(panel);
+
+    if (cs.made.length) {
+      c.append(el('div', 'clip-made-title', 'Your clips. Click one to add it to or remove it from the tray.'));
+      const grid = el('div', 'grid');
+      cs.made.forEach((m) => grid.append(clipCard(m)));
+      c.append(grid);
+    }
+    updateClipFields();
+  }
+
+  async function makeClip() {
+    const cs = clipState();
+    if (cs.busy) return;
+    if (!cs.available) { toast("The clip maker isn't available in this copy of the app."); return; }
+    if (!cs.path) { toast('Choose a video first.'); return; }
+    const s = document.getElementById('clipStart');
+    const e = document.getElementById('clipEnd');
+    if (s) { const t = parseTime(s.value); if (!isNaN(t)) cs.start = t; }
+    if (e) { const t = parseTime(e.value); if (!isNaN(t)) cs.end = t; }
+    if (!(cs.end > cs.start)) { toast('The end time has to be after the start time.'); updateClipFields(); return; }
+
+    const f = state.tabs.gifs.sel.filters;
+    const name = (state.tabs.gifs.sel.text || '').trim() || `${cs.name.replace(/\.[^.]+$/, '')} ${fmtTime(cs.start).replace(/:/g, '.')}`;
+    cs.busy = true;
+    if (cs.videoEl) cs.videoEl.pause();
+    const prog = document.getElementById('clipProgress');
+    if (prog) prog.hidden = false;
+    const off = window.qp.onClipProgress(({ pct }) => {
+      const fill = document.getElementById('clipFill');
+      if (fill) fill.style.width = pct + '%';
+    });
+    let res;
+    try {
+      res = await window.qp.makeClip({
+        input: cs.path, start: cs.start, end: cs.end,
+        format: f.format, width: f.size, fps: f.fps, sound: f.sound
+      });
+    } catch (err) {
+      res = { ok: false, error: err.message || 'Making the clip failed.' };
+    } finally {
+      off();
+      cs.busy = false;
+    }
+    const p2 = document.getElementById('clipProgress');
+    if (p2) p2.hidden = true;
+    const fill = document.getElementById('clipFill');
+    if (fill) fill.style.width = '0%';
+
+    if (!res || !res.ok) {
+      toast((res && res.error) || 'Making the clip failed.');
+      if (!res || res.error !== 'Cancelled.') logProblem('WARN', 'Clip maker failed', `${(res && res.error) || ''}\nFile: ${cs.name}\nFormat: ${f.format}, width ${f.size}, ${f.fps} fps`);
+      return;
+    }
+    const item = {
+      key: 'clip-' + QGen.uid(),
+      kind: 'clip',
+      format: res.format,
+      title: name,
+      fileBase: name,
+      creator: 'You',
+      license: 'Your own clip',
+      licenseCode: 'own',
+      sourceName: `Your video (${cs.name}, ${fmtTime(cs.start)} to ${fmtTime(cs.end)})`,
+      landing: '',
+      localPath: res.path,
+      fileUrl: res.url,
+      thumb: res.format === 'gif' ? res.url : '',
+      size: res.size,
+      lengthText: `${(cs.end - cs.start).toFixed(1)} s`,
+      extHint: '.' + res.format
+    };
+    cs.made.unshift(item);
+    state.tray.set(item.key, { ...item, status: '' });
+    renderTray();
+    state.tabs.gifs.sel.text = '';
+    $('searchText').value = '';
+    if (state.tab === 'gifs' && currentCat().clipMaker) renderClipMaker();
+    toast(`Clip made (${fmtSize(res.size)}) and added to the tray.`);
+  }
+
+  // ---------- bug reports & error log ----------
+  function bugData() {
+    return { description: $('bugDesc').value, steps: $('bugSteps').value };
+  }
+
+  async function updateBugPreview() {
+    try {
+      const r = await window.qp.previewBug(bugData());
+      $('bugPreview').textContent = `Title: ${r.title}\n\n${r.body}`;
+      $('bugSend').textContent = r.canOpen ? 'Open on GitHub' : 'Copy report';
+    } catch { /* ignore */ }
+  }
+
+  function openBugModal() {
+    $('bugModal').hidden = false;
+    updateBugPreview();
+    setTimeout(() => $('bugDesc').focus(), 50);
+  }
+
+  async function sendBug() {
+    if (!$('bugDesc').value.trim()) {
+      toast('Add a short description of what happened first.');
+      $('bugDesc').focus();
+      return;
+    }
+    let r;
+    try { r = await window.qp.openBug(bugData()); } catch { r = { ok: false }; }
+    if (r.ok) {
+      $('bugModal').hidden = true;
+      $('bugDesc').value = '';
+      $('bugSteps').value = '';
+      toast('Bug report opened in your browser. Check it and press Submit new issue.');
+    } else if (r.copied) {
+      $('bugModal').hidden = true;
+      toast("This copy of the app isn't linked to a GitHub repo, so the report was copied. Paste it wherever you track bugs.");
+    } else {
+      toast('Could not open the bug report.');
+    }
+  }
+
+  async function openLogModal() {
+    $('settings').hidden = true;
+    $('logText').textContent = 'Loading…';
+    $('logModal').hidden = false;
+    try {
+      const text = await window.qp.readLog(300);
+      $('logText').textContent = text || 'The log is empty. No problems have been recorded.';
+      $('logText').scrollTop = $('logText').scrollHeight;
+    } catch {
+      $('logText').textContent = 'Could not read the log.';
+    }
   }
 
   // ---------- updates ----------
@@ -1068,6 +1509,7 @@
     }
     bar.hidden = true;
     $('updateText').textContent = (res && res.error) || 'The update failed.';
+    logProblem('WARN', 'Update failed', (res && res.error) || '');
     $('updateNowBtn').textContent = 'Try again';
     $('updateNowBtn').hidden = false;
     $('updatePageBtn').hidden = false;
@@ -1095,11 +1537,12 @@
       e.preventDefault();
       T().sel.text = $('searchText').value;
       if (state.tab === 'questions') generateRound();
+      else if (state.tab === 'gifs' && currentCat().clipMaker) makeClip();
       else runSearch(true);
     });
     $('searchText').addEventListener('search', () => {
       // Fires when the little "x" clears the box.
-      if (state.tab === 'questions') { T().sel.text = ''; return; }
+      if (state.tab === 'questions' || (state.tab === 'gifs' && currentCat().clipMaker)) { T().sel.text = ''; return; }
       if (!$('searchText').value && T().sel.text) { T().sel.text = ''; runSearch(true); }
     });
 
@@ -1134,10 +1577,18 @@
       $('tmdbShow').textContent = i.type === 'password' ? 'Show' : 'Hide';
     });
     $('tmdbLink').addEventListener('click', (e) => { e.preventDefault(); window.qp.openExternal('https://www.themoviedb.org/settings/api'); });
+    $('giphyShow').addEventListener('click', () => {
+      const i = $('giphyKey');
+      i.type = i.type === 'password' ? 'text' : 'password';
+      $('giphyShow').textContent = i.type === 'password' ? 'Show' : 'Hide';
+    });
+    $('giphyLink').addEventListener('click', (e) => { e.preventDefault(); window.qp.openExternal('https://developers.giphy.com/dashboard/'); });
 
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (!$('lightbox').hidden) closeLightbox();
+      else if (!$('bugModal').hidden) $('bugModal').hidden = true;
+      else if (!$('logModal').hidden) $('logModal').hidden = true;
       else if (!$('settings').hidden) $('settings').hidden = true;
     });
 
@@ -1145,6 +1596,25 @@
     $('updatePageBtn').addEventListener('click', () => window.qp.openUpdatePage());
     $('updateLaterBtn').addEventListener('click', () => { $('updateBar').hidden = true; });
     $('checkUpdateBtn').addEventListener('click', () => checkForUpdates(true));
+
+    $('bugBtn').addEventListener('click', openBugModal);
+    $('reportBugBtn').addEventListener('click', () => { $('settings').hidden = true; openBugModal(); });
+    $('bugCancel').addEventListener('click', () => { $('bugModal').hidden = true; });
+    $('bugSend').addEventListener('click', sendBug);
+    $('bugCopy').addEventListener('click', async () => {
+      const r = await window.qp.previewBug(bugData());
+      copyText(`${r.title}\n\n${r.body}`, 'Bug report copied.');
+    });
+    let bugTimer = null;
+    const refreshBug = () => { clearTimeout(bugTimer); bugTimer = setTimeout(updateBugPreview, 300); };
+    $('bugDesc').addEventListener('input', refreshBug);
+    $('bugSteps').addEventListener('input', refreshBug);
+    $('viewLogBtn').addEventListener('click', openLogModal);
+    $('openLogBtn').addEventListener('click', () => window.qp.openLogFolder());
+    $('logOpenFolder').addEventListener('click', () => window.qp.openLogFolder());
+    $('clearLogBtn').addEventListener('click', async () => { await window.qp.clearLog(); toast('Error log cleared.'); });
+    $('logClose').addEventListener('click', () => { $('logModal').hidden = true; });
+    $('logCopy').addEventListener('click', () => copyText($('logText').textContent, 'Log copied.'));
 
     renderTray();
     if (state.config.autoUpdate !== false) setTimeout(() => checkForUpdates(false), 2500);

@@ -1,9 +1,9 @@
 # Quiz Parts Pro
 
-**Everything you need for a trivia night, in one Windows app.**
-Find pictures and copyright-free sounds, generate question rounds, and save it all to one folder with a printable host sheet.
+**Collect everything a game show program needs, in one Windows app.**
+Find pictures, copyright-free sounds and GIFs, cut clips from your own videos, and build or write question rounds. Everything saves to the folder you choose, ready to load into your game show program, along with a printable host sheet.
 
-Current version: **v1.2.0**
+Current version: **v1.4.0**
 
 ---
 
@@ -13,10 +13,12 @@ Current version: **v1.2.0**
 - [Quick start](#quick-start)
 - [Pictures](#pictures)
 - [Sounds](#sounds)
+- [GIFs & Clips](#gifs--clips)
 - [Questions](#questions)
 - [The tray and saving](#the-tray-and-saving)
 - [Settings](#settings)
 - [Updates](#updates)
+- [Problems and bug reports](#problems-and-bug-reports)
 - [Sources and licenses](#sources-and-licenses)
 - [For developers](#for-developers)
 - [Changelog](#changelog)
@@ -38,8 +40,8 @@ Get the latest version from the **Releases** page of this repo. Each release has
 
 ## Quick start
 
-1. **Pick a save folder.** Everything you save goes here. Next time, the app offers your last folder.
-2. **Choose a tab:** Pictures, Sounds or Questions.
+1. **Pick a save folder.** Everything you save goes here. Use a different folder for each game show program or game. Next time, the app offers your last folder.
+2. **Choose a tab:** Pictures, Sounds, GIFs & Clips or Questions.
 3. **Narrow it down** with the dropdowns across the top. Every dropdown is searchable: click it and start typing.
 4. **Click results** to add them to the tray at the bottom.
 5. **Press Save.** Files download to your folder, and question rounds become a printable host sheet.
@@ -94,6 +96,48 @@ Works the same way as Pictures.
 
 ---
 
+## GIFs & Clips
+
+### Search GIFs (GIPHY)
+
+Add your free GIPHY key in **Settings** first.
+
+| Category | Filters |
+|---|---|
+| Movies | Genre, Decade, Moment |
+| TV Shows | Genre, Decade, Moment |
+| Game Show Moments | Moment (winner, wrong answer, buzzer, confetti and more) |
+| Reactions | Feeling |
+| Sports | Sport, Moment |
+| Animals | Animal, Mood |
+| Cartoons & Anime | Kind, Decade |
+| Video Games | Kind |
+| Music & Dance | Kind, Decade |
+| Holidays | Holiday |
+| Memes & Classics | Kind |
+
+- **Rating** limits results to G, PG, PG-13 or R. The default is PG-13.
+- GIFs save as **GIF** files by default. In Settings you can switch to **MP4**, which makes much smaller files.
+- A free GIPHY key allows 100 searches an hour. Each search or "Load more" counts as one.
+
+### Make from my video
+
+Choose **🎬 Make from my video** in the Category dropdown.
+
+1. Click **Choose a video** and pick a video file you have (MP4, MKV, MOV, AVI and more).
+2. Set the **Start** and **End** times. Type them in (like `1:23.5`), or play the video and click **⏱ Use current time**.
+3. Click **▶ Play selection** to check the clip.
+4. Choose the **Format** (GIF or MP4), **Width**, **Frame rate**, and whether MP4 clips keep their **Sound**.
+5. Give the clip a name if you want, and click **🎬 Make clip**.
+
+Each clip is added to the tray automatically. Clips you've made stay listed below the video, so you can click them to add or remove them from the tray.
+
+- GIFs can be up to 30 seconds long; MP4 clips up to 3 minutes.
+- Some videos can't be previewed in the app, but you can still type the times and make the clip.
+- Clips are made by FFmpeg, which comes with the app.
+
+---
+
 ## Questions
 
 Pick a **style**, set its options, give the round a name if you want, and press **✨ Generate**.
@@ -104,14 +148,19 @@ Pick a **style**, set its options, give the round a name if you want, and press 
 | 📊 Family Feud style | Built-in pack of 50 survey questions | Category, Answers (3 to 10 or random), How many |
 | 🟦 Jeopardy-style board | Open Trivia DB, random categories | Number of categories (3 to 6) |
 | ✏️ Fill in the blank | Built-in pack of proverbs, idioms, similes and classic quotes | Category, How many |
-| 🖼️ Picture round | The pictures in your tray | Question wording |
+| ✍️ Write your own | You | Format (Q&A, Multiple choice, True or false, Family Feud, Jeopardy), how many to start with |
+| 🖼️ Picture round | The pictures, GIFs and clips in your tray | Question wording |
 | 🎵 Sound round | The sounds in your tray | Question wording |
 
 **Family Feud:** each time you generate, the app picks a random set of answers (up to 10) and gives them random points from highest to lowest. Use **🎲 Re-roll points** for new points, or **＋ Answer** to add your own.
 
 **Jeopardy:** each category has 5 clues from $200 to $1000, easiest first. Open Trivia DB allows one request every 5 seconds, so a 5-category board takes about 25 seconds to build.
 
-**Picture and sound rounds:** add pictures or sounds to the tray first. When you add the round to the tray, those files move into it and save as numbered files like `Picture Round 01.jpg`, so the file names don't give away the answers.
+**Write your own:** starts a blank round in the format you pick. Type each question and its answer, and for multiple choice click the circle next to the right answer. Family Feud rounds start with 5 blank answers and random points you can change. Jeopardy boards start with blank categories of 5 clues each.
+
+**Adding questions to any round:** every round has **＋** buttons at the bottom, so you can mix generated questions with your own. Jeopardy boards have **＋ Add clue** for each category and **＋ Add category**.
+
+**Picture and sound rounds:** add pictures, GIFs, clips or sounds to the tray first. When you add the round to the tray, those files move into it and save as numbered files like `Picture Round 01.jpg`, so the file names don't give away the answers.
 
 ### Editing and copying
 
@@ -131,7 +180,7 @@ The tray at the bottom holds everything you've picked until you save.
 
 - **×** removes an item. **Clear** empties the tray.
 - **💾 Save** downloads everything to your folder:
-  - Pictures and sounds, named after their titles.
+  - Pictures, sounds and GIFs, named after their titles, and clips, named after the name you gave them.
   - Picture and sound round files, numbered.
   - **`Host Sheet YYYY-MM-DD.pdf`** with every question round, ready to print.
   - **`Quiz Parts Pro credits.txt`** listing each file's creator, license and source.
@@ -147,11 +196,15 @@ Click **⚙** in the top-right corner.
 | Setting | What it does |
 |---|---|
 | TMDB API key | Needed for Movies & TV pictures. It's free from themoviedb.org → Settings → API. |
+| GIPHY API key | Needed for GIF search. It's free from the GIPHY developer dashboard: create an app and choose API. |
+| Save GIPHY GIFs as | GIF (works almost everywhere) or MP4 (much smaller files) |
 | Wikimedia picture size | Large (1280 px, recommended) or the original file, which can be very big |
 | Credits file | Writes the credits file with each save |
-| Subfolders | Puts files into `Pictures` and `Sounds` subfolders |
+| Subfolders | Puts files into `Pictures`, `Sounds` and `GIFs and Clips` subfolders |
 | Check for updates on start | Checks GitHub for a new version each time the app opens |
 | Check for updates now | Checks right away |
+| Report a bug | Opens the bug report form (also the **🐞** button in the top-right corner) |
+| View error log / Open log folder / Clear log | See, find or empty the error log |
 
 **Where settings are kept**
 
@@ -177,6 +230,36 @@ Quiz Parts Pro updates itself from this repo's GitHub releases.
 
 ---
 
+## Problems and bug reports
+
+### Error log
+
+Quiz Parts Pro keeps an error log of anything that goes wrong: failed searches, saves, clips, updates and crashes. Each entry has the time, the app version, the tab you were on and the error details.
+
+- **⚙ Settings → View error log** shows the latest entries.
+- **Open log folder** shows the file, `quiz-parts-pro.log`, in File Explorer.
+- **Clear log** empties it.
+- The log trims itself automatically, so it never gets big.
+- API keys and your Windows username are hidden before anything is written.
+
+### Crashes
+
+- If something breaks while you're working, a message appears: **Something went wrong. It was saved to the error log**, with a **Report bug** button.
+- If the window itself crashes, you can **Reload**, **Report bug** or **Quit**.
+- If the window freezes, you can wait for it or reload it.
+
+### Reporting a bug
+
+1. Click **🐞** in the top-right corner, or **Report a bug** in Settings.
+2. Describe what happened, and optionally the steps to make it happen again.
+3. Open **See exactly what will be sent** to check the report.
+4. Click **Open on GitHub**. A new issue opens in your browser, already filled in with your description, the app version, the Windows version, whether it's installed or portable, and the latest log entries.
+5. Check it and click **Submit new issue**. You'll need a GitHub account.
+
+**Copy report** copies the same text so you can send it another way.
+
+---
+
 ## Sources and licenses
 
 | Source | Used for | License |
@@ -184,18 +267,22 @@ Quiz Parts Pro updates itself from this repo's GitHub releases.
 | [Openverse](https://openverse.org) | Pictures and sounds | Creative Commons or public domain; check each item |
 | [Wikimedia Commons](https://commons.wikimedia.org) | Pictures | Creative Commons or public domain; check each item |
 | [TMDB](https://www.themoviedb.org) | Movie and TV posters and scenes | **Copyrighted** by their owners. Fine for a private game night; ask before using them publicly. |
+| [GIPHY](https://giphy.com) | GIFs | **Copyrighted** by their owners. Same as TMDB: fine for a private game night. |
+| Your own videos | Clips | Yours. Clips from movies you own are still copyrighted by the studio. |
 | [Open Trivia DB](https://opentdb.com) | Trivia and Jeopardy questions | CC BY-SA 4.0 |
 | Built-in packs | Family Feud and Fill in the blank | Part of this app |
 
 Creative Commons **BY** licenses ask you to credit the creator when you show the file publicly. The credits file has everything you need.
 
-*This product uses the TMDB API but is not endorsed or certified by TMDB.*
+*This product uses the TMDB API but is not endorsed or certified by TMDB.* GIF search is *Powered by GIPHY*.
+
+The clip maker uses [FFmpeg](https://ffmpeg.org), bundled with the app as a separate program under the GPL license.
 
 ---
 
 ## For developers
 
-**Built with:** Electron, plain JavaScript, HTML and CSS. No frameworks and no Google services.
+**Built with:** Electron, plain JavaScript, HTML and CSS, and FFmpeg (through `ffmpeg-static`) for clips. No frameworks and no Google services.
 
 **Run from source**
 
@@ -215,14 +302,16 @@ To release an update, bump `"version"` in `package.json` and push.
 **Project layout**
 
 ```
-main.js                 App window, downloads, settings, PDF host sheet, updater
+main.js                 App window, downloads, settings, PDF host sheet, clip maker, updater,
+                        error log, crash handling, bug reports
 preload.js              Safe bridge between the window and main.js
 renderer/
   index.html            Page layout
   styles.css            Look and feel
-  app.js                Tabs, search, tray, saving, question editor, updates
-  catalog.js            Picture and sound categories and filters
-  sources.js            Openverse, Wikimedia Commons and TMDB searches
+  app.js                Tabs, search, tray, saving, clip maker, question editor, updates,
+                        error catching, bug report form, log viewer
+  catalog.js            Picture, sound and GIF categories and filters
+  sources.js            Openverse, Wikimedia Commons, TMDB and GIPHY searches
   questions.js          Question styles, generators, host sheet and copy text
   packs.js              Built-in Family Feud and Fill in the blank packs
   dropdown.js           Searchable dropdown
@@ -232,13 +321,43 @@ build/icon.png          App icon
 
 **Adding content**
 
-- **New picture or sound category:** add a block to `renderer/catalog.js`. Each filter option has a display name and the search words it adds.
+- **New picture, sound or GIF category:** add a block to `renderer/catalog.js`. Each filter option has a display name and the search words it adds.
 - **New Family Feud question:** add a line to `FEUD` in `renderer/packs.js`, with answers from most to least common. Give it at least 10 answers.
 - **New fill-in-the-blank:** add a line to `BLANKS` in `renderer/packs.js`, using `___` for the blank.
 
 ---
 
 ## Changelog
+
+### v1.4.0
+**Added**
+- Error log of failed searches, saves, clips, question generation, updates and crashes, with automatic trimming.
+- Crash handling: a message with **Report bug** for errors, a **Reload / Report bug / Quit** choice when the window crashes, and a wait-or-reload choice when it freezes.
+- **🐞 Report a bug** button and form. It opens a filled-in GitHub issue with the app version, Windows version and recent log entries, or copies the report.
+- **View error log**, **Open log folder** and **Clear log** in Settings.
+
+**Removed**
+- Nothing.
+
+**Changed**
+- API keys and your Windows username are hidden from logs and bug reports.
+
+### v1.3.0
+**Added**
+- **GIFs & Clips** tab: GIPHY search with 11 categories, searchable filters and a rating filter.
+- **Make from my video:** cut GIF or MP4 clips from your own video files, with start and end times, preview, width, frame rate and sound options.
+- **Write your own** question style: blank Q&A, multiple choice, true or false, Family Feud and Jeopardy rounds.
+- **＋** buttons on every round to add your own questions, Jeopardy clues and categories.
+- GIPHY key and GIF-or-MP4 options in Settings.
+
+**Removed**
+- Nothing.
+
+**Changed**
+- Picture rounds can use GIFs and clips as well as pictures.
+- The Subfolders setting adds a `GIFs and Clips` folder.
+- Multiple choice answers are tracked by position, so empty or matching choices work correctly.
+- The README describes the app as a collector for game show programs.
 
 ### v1.2.0
 **Added**

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: http: data:; media-src https: http:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: http: data: file:; media-src https: http: file:; connect-src 'none'; object-src 'none'; base-uri 'none'">
   <title>Quiz Parts Pro</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -34,10 +34,12 @@
       <nav class="tabs" role="tablist">
         <button class="tab is-active" data-tab="pictures" role="tab">🖼️ Pictures</button>
         <button class="tab" data-tab="sounds" role="tab">🎵 Sounds</button>
+        <button class="tab" data-tab="gifs" role="tab">🎞️ GIFs &amp; Clips</button>
         <button class="tab" data-tab="questions" role="tab">📝 Questions</button>
       </nav>
       <div class="top-actions">
         <button id="folderChip" class="chip" title="Change save folder">📁 <span id="folderChipText"></span></button>
+        <button id="bugBtn" class="icon-btn" title="Report a bug">🐞</button>
         <button id="settingsBtn" class="icon-btn" title="Settings">⚙</button>
       </div>
     </header>
@@ -66,7 +68,7 @@
         <button id="clearTrayBtn" class="link-btn" type="button">Clear</button>
       </div>
       <div id="trayItems" class="tray-items">
-        <div class="tray-empty muted">Click pictures, sounds or question rounds to add them here.</div>
+        <div class="tray-empty muted">Click pictures, sounds, GIFs or question rounds to add them here.</div>
       </div>
       <button id="saveBtn" class="btn primary save-btn" disabled>💾 Save</button>
     </footer>
@@ -105,6 +107,23 @@
       </label>
 
       <label class="field">
+        <span>GIPHY API key (for GIFs)</span>
+        <div class="row">
+          <input id="giphyKey" type="password" placeholder="Paste your GIPHY API key" autocomplete="off">
+          <button id="giphyShow" class="btn" type="button">Show</button>
+        </div>
+        <small class="muted">Free from the GIPHY developer dashboard: create an app and choose API. <a href="#" id="giphyLink">Get a key ↗</a></small>
+      </label>
+
+      <label class="field">
+        <span>Save GIPHY GIFs as</span>
+        <select id="gifFormat">
+          <option value="gif">GIF — works almost everywhere</option>
+          <option value="mp4">MP4 video — much smaller files</option>
+        </select>
+      </label>
+
+      <label class="field">
         <span>Wikimedia picture size</span>
         <select id="wikiSize">
           <option value="large">Large (1280 px wide) — recommended</option>
@@ -113,18 +132,28 @@
       </label>
 
       <label class="checkrow"><input id="writeCredits" type="checkbox"> Write a credits file with each save (source, creator, license)</label>
-      <label class="checkrow"><input id="subfolders" type="checkbox"> Put files in "Pictures" and "Sounds" subfolders</label>
+      <label class="checkrow"><input id="subfolders" type="checkbox"> Put files in "Pictures", "Sounds" and "GIFs and Clips" subfolders</label>
       <label class="checkrow"><input id="autoUpdate" type="checkbox"> Check for updates when the app starts</label>
       <div class="update-row">
         <button id="checkUpdateBtn" class="btn" type="button">Check for updates now</button>
         <span id="updateStatus" class="muted small"></span>
       </div>
 
+      <div class="settings-section">
+        <div class="section-title">Problems &amp; feedback</div>
+        <div class="update-row">
+          <button id="reportBugBtn" class="btn" type="button">🐞 Report a bug</button>
+          <button id="viewLogBtn" class="btn" type="button">View error log</button>
+          <button id="openLogBtn" class="btn" type="button">Open log folder</button>
+          <button id="clearLogBtn" class="link-btn" type="button">Clear log</button>
+        </div>
+      </div>
+
       <div class="about muted small">
         <p id="settingsWhere"></p>
-        <p>Pictures: Openverse, Wikimedia Commons, TMDB. Sounds: Openverse. Questions: Open Trivia DB (CC BY-SA 4.0) and built-in packs.</p>
+        <p>Pictures: Openverse, Wikimedia Commons, TMDB. Sounds: Openverse. GIFs: GIPHY. Clips: FFmpeg. Questions: Open Trivia DB (CC BY-SA 4.0) and built-in packs.</p>
+        <p>GIFs and movie images are copyrighted by their owners. Fine for a private game night; ask before using them publicly.</p>
         <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
-        <p>Movie and TV images are copyrighted by their owners — fine for a private game night, ask before using them publicly.</p>
         <p id="versionText"></p>
       </div>
 
@@ -141,6 +170,45 @@
     <button id="updateNowBtn" class="btn primary small-btn">Update now</button>
     <button id="updatePageBtn" class="btn small-btn" hidden>Release page</button>
     <button id="updateLaterBtn" class="link-btn">Later</button>
+  </div>
+
+  <!-- Bug report -->
+  <div id="bugModal" class="overlay" hidden>
+    <div class="modal">
+      <h2>🐞 Report a bug</h2>
+      <label class="field">
+        <span>What happened?</span>
+        <textarea id="bugDesc" rows="4" placeholder="For example: the clip maker said FFmpeg couldn't make the clip when I picked an MKV file."></textarea>
+      </label>
+      <label class="field">
+        <span>Steps to make it happen again (optional)</span>
+        <textarea id="bugSteps" rows="3" placeholder="1. Open the GIFs &amp; Clips tab&#10;2. Choose Make from my video&#10;3. ..."></textarea>
+      </label>
+      <details class="bug-preview">
+        <summary>See exactly what will be sent</summary>
+        <pre id="bugPreview"></pre>
+      </details>
+      <p class="muted small">This opens a new issue on GitHub in your browser, already filled in, so you can check it before you submit. Your API keys and Windows username are removed. You'll need a GitHub account to submit it.</p>
+      <div class="modal-actions">
+        <button id="bugCancel" class="btn">Cancel</button>
+        <button id="bugCopy" class="btn">Copy report</button>
+        <button id="bugSend" class="btn primary">Open on GitHub</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Error log -->
+  <div id="logModal" class="overlay" hidden>
+    <div class="modal wide">
+      <h2>Error log</h2>
+      <p class="muted small">The most recent entries, newest at the bottom. API keys and your Windows username are hidden.</p>
+      <pre id="logText" class="log-text"></pre>
+      <div class="modal-actions">
+        <button id="logOpenFolder" class="btn">Open log folder</button>
+        <button id="logCopy" class="btn">Copy</button>
+        <button id="logClose" class="btn primary">Close</button>
+      </div>
+    </div>
   </div>
 
   <div id="toast" class="toast" hidden></div>

@@ -255,6 +255,105 @@
     }
   ];
 
+  const DECADE_Q = opts([['1960s', '60s'], ['1970s', '70s'], ['1980s', '80s'], ['1990s', '90s'], ['2000s', '2000s'], ['2010s', '2010s'], ['2020s', '2020s']]);
+
+  const GIFS = [
+    {
+      id: 'myvideo', name: '🎬 Make from my video', q: '', clipMaker: true,
+      filters: [
+        { id: 'format', name: 'Format', noAny: true, default: 'gif', options: [{ id: 'gif', name: 'GIF', q: '' }, { id: 'mp4', name: 'MP4 (smaller, can have sound)', q: '' }] },
+        { id: 'size', name: 'Width', noAny: true, default: '480', options: [
+          { id: '320', name: '320 px', q: '' }, { id: '480', name: '480 px', q: '' }, { id: '640', name: '640 px', q: '' },
+          { id: '854', name: '854 px (480p)', q: '' }, { id: '1280', name: '1280 px (720p)', q: '' }, { id: 'original', name: 'Original', q: '' }] },
+        { id: 'fps', name: 'Frame rate', noAny: true, default: '15', options: [
+          { id: '10', name: '10 fps', q: '' }, { id: '15', name: '15 fps', q: '' }, { id: '20', name: '20 fps', q: '' },
+          { id: '24', name: '24 fps', q: '' }, { id: '30', name: '30 fps', q: '' }] },
+        { id: 'sound', name: 'Sound (MP4)', noAny: true, default: 'on', options: [{ id: 'on', name: 'Keep sound', q: '' }, { id: 'off', name: 'No sound', q: '' }] }
+      ]
+    },
+    {
+      id: 'movies', name: 'Movies', q: 'movie',
+      filters: [
+        { id: 'genre', name: 'Genre', options: opts(['Action', 'Comedy', 'Horror', ['Sci-fi', 'sci-fi'], 'Fantasy', ['Animated', 'animated movie'], 'Drama', 'Romance', 'Thriller', 'Western', 'Superhero', 'Musical', ['Family', 'family movie'], 'Adventure']) },
+        { id: 'decade', name: 'Decade', options: DECADE_Q },
+        { id: 'moment', name: 'Moment', options: opts([['Famous quote', 'quote'], ['Iconic scene', 'iconic scene'], 'Reaction', 'Dancing', 'Fight', 'Explosion', 'Chase', 'Laughing', 'Crying', 'Shocked', 'Celebrate', ['Villain', 'villain'], ['Hero', 'hero']]) }
+      ]
+    },
+    {
+      id: 'tv', name: 'TV Shows', q: 'tv',
+      filters: [
+        { id: 'genre', name: 'Genre', options: opts(['Sitcom', 'Drama', ['Reality TV', 'reality tv'], ['Game show', 'game show'], ['Cartoon', 'cartoon'], 'Anime', ['Sci-fi', 'sci-fi'], ['Talk show', 'talk show'], ['Kids show', 'kids tv'], 'Crime', ['Cooking show', 'cooking show']]) },
+        { id: 'decade', name: 'Decade', options: DECADE_Q },
+        { id: 'moment', name: 'Moment', options: opts([['Famous quote', 'quote'], 'Reaction', 'Dancing', 'Laughing', 'Shocked', 'Celebrate', 'Fight', 'Crying', ['Plot twist', 'plot twist']]) }
+      ]
+    },
+    {
+      id: 'gameshow', name: 'Game Show Moments', q: 'game show',
+      filters: [
+        { id: 'moment', name: 'Moment', options: opts(['Winner', ['Correct answer', 'correct'], ['Wrong answer', 'wrong'], 'Thinking', 'Buzzer', 'Confetti', 'Celebration', ['Losing', 'lose'], ['Big money', 'money'], ['Spin the wheel', 'wheel spin'], 'Applause', ['Countdown', 'countdown'], 'Suspense']) }
+      ]
+    },
+    {
+      id: 'reactions', name: 'Reactions', q: 'reaction',
+      filters: [
+        { id: 'feeling', name: 'Feeling', options: opts(['Happy', 'Excited', 'Shocked', 'Confused', 'Angry', 'Sad', 'Laughing', 'Facepalm', 'Applause', ['Thumbs up', 'thumbs up'], ['Mind blown', 'mind blown'], ['Eye roll', 'eye roll'], 'Nervous', 'Celebrate', ['Mic drop', 'mic drop'], 'Waiting', ['Oh no', 'oh no'], ['Yes!', 'yes']]) }
+      ]
+    },
+    {
+      id: 'sports', name: 'Sports', q: 'sports',
+      filters: [
+        { id: 'sport', name: 'Sport', options: opts(['Hockey', 'Soccer', 'Basketball', 'Baseball', ['Football', 'football nfl'], 'Golf', 'Tennis', 'Curling', 'Boxing', 'Wrestling', 'Olympics', 'Skiing']) },
+        { id: 'moment', name: 'Moment', options: opts(['Goal', 'Celebration', 'Fail', 'Dunk', 'Touchdown', 'Home run', ['Big hit', 'hit'], ['Victory', 'win'], ['Crowd', 'fans']]) }
+      ]
+    },
+    {
+      id: 'animals', name: 'Animals', q: 'animal',
+      filters: [
+        { id: 'animal', name: 'Animal', options: opts(['Dog', 'Cat', 'Bird', 'Horse', 'Panda', 'Monkey', 'Bear', 'Penguin', 'Duck', 'Goat', 'Otter', 'Raccoon', 'Hamster', 'Fish', 'Lion']) },
+        { id: 'mood', name: 'Mood', options: opts(['Funny', 'Cute', 'Fail', 'Dancing', 'Sleepy', 'Surprised', 'Zoomies']) }
+      ]
+    },
+    {
+      id: 'cartoons', name: 'Cartoons & Anime', q: 'cartoon',
+      filters: [
+        { id: 'kind', name: 'Kind', options: opts([['Classic cartoon', 'classic cartoon'], ['Anime', 'anime'], ['Animated movie', 'animated movie'], ['Kids cartoon', 'kids cartoon'], ['Adult cartoon', 'adult swim']]) },
+        { id: 'decade', name: 'Decade', options: DECADE_Q }
+      ]
+    },
+    {
+      id: 'games', name: 'Video Games', q: 'video game',
+      filters: [
+        { id: 'kind', name: 'Kind', options: opts([['Retro', 'retro game'], ['Arcade', 'arcade'], ['Pixel art', 'pixel art'], ['Game over', 'game over'], ['Level up', 'level up'], ['Boss fight', 'boss fight'], ['Victory', 'victory game']]) }
+      ]
+    },
+    {
+      id: 'music', name: 'Music & Dance', q: 'music',
+      filters: [
+        { id: 'kind', name: 'Kind', options: opts(['Dance', ['Concert', 'concert'], ['Singing', 'singing'], ['Guitar solo', 'guitar solo'], ['Drummer', 'drums'], ['DJ', 'dj'], ['Music video', 'music video']]) },
+        { id: 'decade', name: 'Decade', options: DECADE_Q }
+      ]
+    },
+    {
+      id: 'holidays', name: 'Holidays', q: 'holiday',
+      filters: [
+        { id: 'holiday', name: 'Holiday', options: opts(['Christmas', 'Halloween', ['New Year', 'happy new year'], ['Valentine\'s Day', 'valentines day'], 'Easter', 'Thanksgiving', ['Birthday', 'happy birthday'], ['Canada Day', 'canada day'], ['St. Patrick\'s Day', 'st patricks day']]) }
+      ]
+    },
+    {
+      id: 'memes', name: 'Memes & Classics', q: 'meme',
+      filters: [
+        { id: 'kind', name: 'Kind', options: opts([['Classic memes', 'classic meme'], ['Internet famous', 'viral'], ['Fails', 'fail'], ['Wholesome', 'wholesome'], ['Retro', 'retro']]) }
+      ]
+    }
+  ];
+
+  const GIF_RATINGS = [
+    { id: 'g', name: 'G (all ages)' },
+    { id: 'pg', name: 'PG' },
+    { id: 'pg-13', name: 'PG-13' },
+    { id: 'r', name: 'R' }
+  ];
+
   const LICENSES = [
     { id: 'any', name: 'Any Creative Commons' },
     { id: 'commercial', name: 'OK for commercial use' },
@@ -264,7 +363,8 @@
   const SOURCE_NAMES = {
     openverse: 'Openverse',
     wikimedia: 'Wikimedia Commons',
-    tmdb: 'TMDB'
+    tmdb: 'TMDB',
+    giphy: 'GIPHY'
   };
 
   const SOUND_PROVIDERS = [
@@ -275,5 +375,5 @@
     { id: 'ccmixter', name: 'ccMixter' }
   ];
 
-  window.CATALOG = { PICTURES, SOUNDS, LICENSES, SOURCE_NAMES, SOUND_PROVIDERS };
+  window.CATALOG = { PICTURES, SOUNDS, GIFS, GIF_RATINGS, LICENSES, SOURCE_NAMES, SOUND_PROVIDERS };
 })();
