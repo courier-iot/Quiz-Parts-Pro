@@ -190,7 +190,8 @@
     let pool = FEUD.filter((f) => !o.category || f.c === o.category);
     pool = shuffle(pool).slice(0, Number(o.count) || 5);
     return pool.map((f) => {
-      const count = o.answers === 'random' || !o.answers ? randInt(3, 10) : Math.min(Number(o.answers), f.a.length);
+      const max = Math.max(3, Math.min(10, Number(o.max) || 10));
+      const count = o.answers === 'random' || !o.answers ? randInt(3, max) : Math.min(Number(o.answers), f.a.length, max);
       const picked = pickWeighted(f.a, count);
       const pts = randomPoints(picked.length);
       return { id: uid(), q: f.q, category: f.c, answers: picked.map((text, i) => ({ text, pts: pts[i] })) };
@@ -229,13 +230,13 @@
     return shuffle(pool).slice(0, Number(o.count) || 10).map((b) => ({ id: uid(), q: b.text, answer: b.answer, category: b.c }));
   }
 
-  function emptyQuestion(style, kind) {
+  function emptyQuestion(style, kind, feudMax) {
     if (style === 'trivia') {
       return kind === 'tf'
         ? { id: uid(), type: 'tf', q: '', choices: ['True', 'False'], correctIdx: 0, answer: 'True' }
         : { id: uid(), type: 'mc', q: '', choices: ['', '', '', ''], correctIdx: 0, answer: '' };
     }
-    if (style === 'feud') return { id: uid(), q: '', answers: randomPoints(5).map((pts) => ({ text: '', pts })) };
+    if (style === 'feud') return { id: uid(), q: '', answers: randomPoints(Math.min(5, Number(feudMax) || 10)).map((pts) => ({ text: '', pts })) };
     return { id: uid(), q: '', answer: '' };
   }
 
@@ -248,7 +249,7 @@
     switch (o.format) {
       case 'mc': return { style: 'trivia', questions: Array.from({ length: count }, () => emptyQuestion('trivia', 'mc')) };
       case 'tf': return { style: 'trivia', questions: Array.from({ length: count }, () => emptyQuestion('trivia', 'tf')) };
-      case 'feud': return { style: 'feud', questions: Array.from({ length: count }, () => emptyQuestion('feud')) };
+      case 'feud': return { style: 'feud', questions: Array.from({ length: count }, () => emptyQuestion('feud', null, o.max)) };
       case 'jeopardy': {
         const cols = Math.min(6, count);
         const qs = [];

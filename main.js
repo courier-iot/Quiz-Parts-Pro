@@ -305,6 +305,9 @@ ipcMain.handle('http:json', async (_e, { url, headers }) => {
 // Download every tray item into the chosen folder.
 ipcMain.handle('save:items', async (e, { folder, items, options }) => {
   const opts = { writeCredits: true, subfolders: false, ...(options || {}) };
+  const profile = sanitizeProfile(opts.profile);
+  const useSubfolders = profile.folders === 'type' ? true : profile.folders === 'none' ? false : !!opts.subfolders;
+  const notes = [];
   if (!(await isWritableDir(folder))) {
     return { ok: false, error: 'The save folder is missing or not writable.', results: [] };
   }
@@ -317,7 +320,7 @@ ipcMain.handle('save:items', async (e, { folder, items, options }) => {
     send({ key: it.key, status: 'saving' });
     try {
       let dir = folder;
-      if (opts.subfolders) {
+      if (useSubfolders) {
         const sub = it.kind === 'sound' ? 'Sounds' : (it.kind === 'gif' || it.kind === 'clip') ? 'GIFs and Clips' : 'Pictures';
         dir = path.join(folder, sub);
         await fsp.mkdir(dir, { recursive: true });
@@ -344,15 +347,28 @@ ipcMain.handle('save:items', async (e, { folder, items, options }) => {
       if (buf.length > MAX_DOWNLOAD_BYTES) throw new Error('File is too large');
       if (buf.length === 0) throw new Error('Empty file');
 
+      // Convert for the folder's program profile, if it asks for changes.
+      let note = '';
+      const job = conversionFor(it.kind, ext, profile);
+      if (job) {
+        const conv = await convertBuffer(buf, ext, job);
+        if (conv.ok) { buf = conv.buf; ext = conv.ext; }
+        else {
+          note = `saved without changes (${conv.error})`;
+          notes.push(`${it.title || 'file'}: ${conv.error}`);
+          logEntry('WARN', 'save', `Couldn't convert ${it.title || 'a file'} for ${profile.name}`, conv.error);
+        }
+      }
+
       const target = await uniquePath(dir, sanitizeName(it.fileBase || it.title), ext);
       await fsp.writeFile(target, buf);
 
       const rel = path.relative(folder, target);
-      results.push({ key: it.key, ok: true, file: rel });
+      results.push({ key: it.key, ok: true, file: rel, note });
       credits.push(
         `${rel}\n  Title: ${it.title || 'Untitled'}\n  By: ${it.creator || 'Unknown'}\n  License: ${it.license || 'Unknown'}\n  Source: ${it.sourceName || ''}${it.landing ? ' - ' + it.landing : ''}\n`
       );
-      send({ key: it.key, status: 'done', file: rel });
+      send({ key: it.key, status: 'done', file: rel, note });
     } catch (err) {
       const msg = err.message || String(err);
       results.push({ key: it.key, ok: false, error: msg });
@@ -376,7 +392,7 @@ ipcMain.handle('save:items', async (e, { folder, items, options }) => {
     } catch { /* credits are best-effort */ }
   }
 
-  return { ok: true, results };
+  return { ok: true, results, notes };
 });
 
 // Turn the host sheet HTML into a PDF in the save folder.
@@ -1089,3 +1105,106 @@ ipcMain.handle('session:delete', async (_e, id) => {
   await fsp.rm(path.join(sessionsDir(), id), { recursive: true, force: true });
   return true;
 });
+
+// ---------- program profile conversions ----------
+function sanitizeProfile(p) {
+  const P = p && typeof p === 'object' ? p : {};
+  const pic = P.pictures || {};
+  const snd = P.sounds || {};
+  const clampDim = (v, d) => Math.min(8192, Math.max(16, parseInt(v, 10) || d));
+  return {
+    name: String(P.name || 'Keep originals').slice(0, 80),
+    pictures: {
+      format: ['keep', 'jpg', 'png'].includes(pic.format) ? pic.format : 'keep',
+      size: pic.size === 'custom' ? 'custom' : 'none',
+      width: clampDim(pic.width, 1920),
+      height: clampDim(pic.height, 1080),
+      fit: pic.fit === 'fill' ? 'fill' : 'fit'
+    },
+    gifs: P.gifs === 'mp4' ? 'mp4' : 'keep',
+    sounds: { format: ['keep', 'mp3', 'wav', 'm4a'].includes(snd.format) ? snd.format : 'keep', level: !!snd.level },
+    folders: ['setting', 'none', 'type'].includes(P.folders) ? P.folders : 'setting'
+  };
+}
+
+const STILL_IMAGE = /^\.(jpe?g|png|webp|bmp|tiff?)$/i;
+
+// Works out the FFmpeg job a file needs, or null to save it as it is.
+function conversionFor(kind, ext, profile) {
+  const e = String(ext || '').toLowerCase();
+  if ((kind === 'gif' || kind === 'clip') && e === '.gif') {
+    if (profile.gifs !== 'mp4') return null;
+    return { outExt: '.mp4', args: ['-movflags', '+faststart', '-pix_fmt', 'yuv420p', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-an'] };
+  }
+  if (kind === 'picture') {
+    if (!STILL_IMAGE.test(e)) return null; // SVG and others: keep as they are
+    const pic = profile.pictures;
+    const wantExt = pic.format === 'jpg' ? '.jpg' : pic.format === 'png' ? '.png' : (e === '.jpeg' ? '.jpg' : e);
+    const resize = pic.size === 'custom';
+    if (!resize && (pic.format === 'keep' || wantExt === (e === '.jpeg' ? '.jpg' : e))) return null;
+    if (!['.jpg', '.png', '.webp', '.bmp'].includes(wantExt)) return null;
+    const W = pic.width;
+    const H = pic.height;
+    const vf = [];
+    if (resize) {
+      if (pic.fit === 'fill') vf.push(`scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`);
+      else vf.push(`scale=w='min(${W},iw)':h='min(${H},ih)':force_original_aspect_ratio=decrease`);
+    }
+    const args = [];
+    if (vf.length) args.push('-vf', vf.join(','));
+    if (wantExt === '.jpg') args.push('-q:v', '2', '-pix_fmt', 'yuvj444p');
+    args.push('-frames:v', '1');
+    return { outExt: wantExt, args };
+  }
+  if (kind === 'sound') {
+    const snd = profile.sounds;
+    const fmt = snd.format === 'keep' ? e.replace('.', '') : snd.format;
+    if (snd.format === 'keep' && !snd.level) return null;
+    const codec = {
+      mp3: ['-c:a', 'libmp3lame', '-q:a', '2'],
+      wav: ['-c:a', 'pcm_s16le'],
+      m4a: ['-c:a', 'aac', '-b:a', '192k'],
+      ogg: ['-c:a', 'libvorbis', '-q:a', '5'],
+      flac: ['-c:a', 'flac']
+    }[fmt];
+    if (!codec) return { outExt: '.mp3', args: ['-vn', ...(snd.level ? ['-af', 'loudnorm=I=-16:TP=-1.5:LRA=11'] : []), '-c:a', 'libmp3lame', '-q:a', '2', '-ar', '44100'] };
+    return { outExt: '.' + fmt, args: ['-vn', ...(snd.level ? ['-af', 'loudnorm=I=-16:TP=-1.5:LRA=11'] : []), ...codec, '-ar', '44100'] };
+  }
+  return null;
+}
+
+function runFfmpeg(args, timeoutMs) {
+  const ff = ffmpegPath();
+  if (!ff) return Promise.resolve({ ok: false, error: 'FFmpeg is not available' });
+  return new Promise((resolve) => {
+    let tail = '';
+    let done = false;
+    const proc = spawn(ff, ['-hide_banner', '-y', ...args], { windowsHide: true });
+    const timer = setTimeout(() => { if (!done) { try { proc.kill(); } catch { /* ignore */ } } }, timeoutMs || 300000);
+    proc.stderr.on('data', (c) => { tail = (tail + c.toString()).slice(-1500); });
+    proc.on('error', (err) => { done = true; clearTimeout(timer); resolve({ ok: false, error: err.message || 'FFmpeg could not start' }); });
+    proc.on('close', (code) => {
+      done = true;
+      clearTimeout(timer);
+      resolve(code === 0 ? { ok: true } : { ok: false, error: code === null ? 'took too long' : (tail.trim().split(/\r?\n/).pop() || `FFmpeg exit code ${code}`) });
+    });
+  });
+}
+
+async function convertBuffer(buf, ext, job) {
+  const inPath = await workPath('convert-in', String(ext || '.bin').toLowerCase());
+  const outPath = await workPath('convert-out', job.outExt);
+  try {
+    await fsp.writeFile(inPath, buf);
+    const r = await runFfmpeg(['-i', inPath, ...job.args, outPath]);
+    if (!r.ok) return r;
+    const out = await fsp.readFile(outPath);
+    if (!out.length) return { ok: false, error: 'conversion made an empty file' };
+    return { ok: true, buf: out, ext: job.outExt };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  } finally {
+    fsp.unlink(inPath).catch(() => {});
+    fsp.unlink(outPath).catch(() => {});
+  }
+}

@@ -610,7 +610,8 @@
       key, kind: it.kind, url: it.url || '', localPath: it.localPath || '', title: it.title, fileBase: fileBase || it.fileBase || '',
       creator: it.creator, license: it.license, sourceName: it.sourceName, landing: it.landing, extHint: it.extHint || ''
     });
-    const media = plain.map((it) => toPayload(it, it.key));
+    const prof = activeProfile();
+    const media = plain.map((it, i) => toPayload(it, it.key, fileNameFor(it, i, plain, prof)));
     for (const r of rounds) {
       if (r.style !== 'picture' && r.style !== 'sound') continue;
       r.questions.forEach((q, i) => {
@@ -642,7 +643,7 @@
         res = await window.qp.saveItems({
           folder: state.folder,
           items: media,
-          options: { writeCredits: state.config.writeCredits !== false, subfolders: !!state.config.subfolders }
+          options: { writeCredits: state.config.writeCredits !== false, subfolders: !!state.config.subfolders, profile: Profiles.saveOptions(prof) }
         });
       }
       if (res && res.ok && rounds.length) {
@@ -694,7 +695,10 @@
     renderTray();
 
     const total = plainResults.length;
-    let msg = total ? `Saved ${ok.length} of ${total} file${total === 1 ? '' : 's'}.` : 'Saved.';
+    let msg = total ? `Saved ${ok.length} of ${total} file${total === 1 ? '' : 's'}${prof.id !== 'none' ? ` for ${prof.name}` : ''}.` : 'Saved.';
+    if (res.notes && res.notes.length) {
+      msg += ` ${res.notes.length} couldn't be converted and were saved as they were.`;
+    }
     if (bad.length) {
       msg += ` ${bad.length} failed and are still in the tray (hover to see why).`;
       logProblem('WARN', `${bad.length} file(s) failed to save`, bad.map((b) => `${(state.tray.get(b.key) || {}).title || b.key}: ${b.error}`).join('\n'));
@@ -740,6 +744,7 @@
 
     let style = st.id;
     if (st.id === 'custom') {
+      o.max = feudCap();
       const made = QGen.custom(o);
       style = made.style;
       questions = made.questions;
@@ -756,7 +761,7 @@
       updateLoadUi();
       try {
         if (st.id === 'trivia') questions = await QGen.trivia(o);
-        else if (st.id === 'feud') questions = QGen.feud(o);
+        else if (st.id === 'feud') questions = QGen.feud({ ...o, max: feudCap() });
         else if (st.id === 'jeopardy') questions = await QGen.jeopardy(o, setLoadingText);
         else if (st.id === 'blank') questions = QGen.blank(o);
       } catch (e) {
@@ -887,7 +892,12 @@
       const updateTotal = () => { total.textContent = `${q.answers.length} answers · ${q.answers.reduce((s, a) => s + (Number(a.pts) || 0), 0)} points total`; };
       updateTotal();
       const addA = el('button', 'btn small-btn', '＋ Answer');
-      addA.disabled = q.answers.length >= 10;
+      const cap = feudCap();
+      addA.disabled = q.answers.length >= cap;
+      if (q.answers.length > cap) {
+        const warn = el('div', 'feud-warn', `${activeProfile().name} shows up to ${cap} answers. Remove ${q.answers.length - cap} to fit.`);
+        main.append(warn);
+      }
       addA.addEventListener('click', () => { q.answers.push({ text: '', pts: 2 }); renderDraft(); });
       const reroll = el('button', 'btn small-btn', '🎲 Re-roll points');
       reroll.addEventListener('click', () => {
@@ -992,7 +1002,7 @@
         const addOne = (label, kind) => {
           const b = el('button', 'btn add-q', label);
           b.addEventListener('click', () => {
-            d.questions.push(QGen.emptyQuestion(d.style, kind));
+            d.questions.push(QGen.emptyQuestion(d.style, kind, feudCap()));
             renderDraft();
             const last = c.querySelector('.qlist .qcard:last-child .qtext');
             if (last) { last.focus(); last.scrollIntoView({ block: 'center' }); }
@@ -1110,13 +1120,22 @@
   }
 
   // ---------- folder ----------
+  function updateFolderChip() {
+    const p = state.folder;
+    if (!p) return;
+    const prof = activeProfile();
+    $('folderChipText').textContent = prof.id === 'none' ? shortPath(p) : `${shortPath(p)} · ${prof.name}`;
+    $('folderChip').title = `Saving to ${p}\nProfile: ${prof.name} (${Profiles.summary(prof)})\nClick to switch folders or profiles.`;
+  }
+
   function setFolder(p) {
     state.folder = p;
-    $('folderChipText').textContent = shortPath(p);
-    $('folderChip').title = `Saving to ${p}. Click to switch folders.`;
     const recent = [p, ...recentFolders().filter((x) => x !== p)].slice(0, 10);
     state.config = { ...state.config, lastFolder: p, recentFolders: recent };
-    window.qp.setConfig({ lastFolder: p, recentFolders: recent }).then((c) => { state.config = c; });
+    window.qp.setConfig({ lastFolder: p, recentFolders: recent }).catch(() => {});
+    updateFolderChip();
+    const map = state.config.folderProfiles || {};
+    if (!Object.prototype.hasOwnProperty.call(map, p)) setTimeout(() => openProfilePicker(p), 0);
   }
 
   async function pickFolder(fromStart) {
@@ -1522,19 +1541,336 @@
     for (const p of list) {
       const ok = await window.qp.checkFolder(p);
       const b = el('button', 'fm-item' + (p === state.folder ? ' is-current' : ''), '');
-      b.append(el('span', 'fm-check', p === state.folder ? '✓' : ''), el('span', 'fm-name', p.split(/[\\/]/).filter(Boolean).pop() || p), el('span', 'fm-path', ok ? p : `${p} (missing)`));
+      const prof = Profiles.forFolder(state.config, p);
+      b.append(el('span', 'fm-check', p === state.folder ? '✓' : ''), el('span', 'fm-name', `${p.split(/[\\/]/).filter(Boolean).pop() || p}${prof.id !== 'none' ? ' · ' + prof.name : ''}`), el('span', 'fm-path', ok ? p : `${p} (missing)`));
       b.title = p;
       b.disabled = !ok;
       b.addEventListener('click', () => { setFolder(p); closeFolderMenu(); toast(`Now saving to ${shortPath(p)}.`); });
       m.append(b);
     }
     m.append(el('div', 'fm-sep'));
+    m.append(el('div', 'fm-title', 'Program profile for this folder'));
+    const sel = profileSelect(activeProfile().id);
+    sel.classList.add('fm-select');
+    sel.addEventListener('change', () => {
+      setFolderProfile(state.folder, sel.value);
+      closeFolderMenu();
+      toast(`This folder now uses ${activeProfile().name}.`);
+    });
+    m.append(sel);
+    const manage = el('button', 'fm-item', '🎛 Manage profiles…');
+    manage.addEventListener('click', () => { closeFolderMenu(); openProfiles(); });
+    m.append(manage, el('div', 'fm-sep'));
     const choose = el('button', 'fm-item', '📁 Choose another folder…');
     choose.addEventListener('click', () => { closeFolderMenu(); pickFolder(false); });
     const open = el('button', 'fm-item', '↗ Open the current folder');
     open.addEventListener('click', () => { closeFolderMenu(); window.qp.openFolder(state.folder); });
     m.append(choose, open);
     m.hidden = false;
+  }
+
+  // ---------- program profiles ----------
+  function activeProfile() { return Profiles.forFolder(state.config, state.folder); }
+  function feudCap() { return Math.max(3, Math.min(10, Number(activeProfile().feudMax) || 10)); }
+
+  // Save config changes locally right away, and on disk in the background.
+  function saveConfigPart(partial) {
+    state.config = { ...state.config, ...partial };
+    window.qp.setConfig(partial).catch(() => {});
+  }
+
+  function setFolderProfile(folder, id) {
+    const map = { ...(state.config.folderProfiles || {}), [folder]: id };
+    saveConfigPart({ folderProfiles: map });
+    updateFolderChip();
+    if (state.tab === 'questions') renderDraft();
+  }
+
+  // File name for an item, following the profile's naming style.
+  function fileNameFor(it, index, all, prof) {
+    const n = prof.naming || {};
+    const title = it.fileBase || it.title || 'file';
+    if (!n.style || n.style === 'title') return title;
+    if (n.style === 'title-creator') {
+      const c = String(it.creator || '').trim();
+      return it.kind === 'sound' && c && c !== 'You' && c !== 'Unknown' ? `${title} - ${c}` : title;
+    }
+    let num = index + 1;
+    let total = all.length;
+    if (n.perType) {
+      const same = all.filter((x) => x.kind === it.kind || (VISUAL_KINDS.has(x.kind) && VISUAL_KINDS.has(it.kind) && x.kind !== 'picture' && it.kind !== 'picture'));
+      num = same.indexOf(it) + 1;
+      total = same.length;
+    }
+    const digits = Math.max(2, String(total).length);
+    const label = `${n.prefix || ''}${String(num).padStart(digits, '0')}`;
+    return n.style === 'number' ? label : `${label} - ${title}`;
+  }
+
+  function profileSelect(selectedId) {
+    const sel = document.createElement('select');
+    sel.className = 'prof-select';
+    const groups = new Map();
+    for (const p of Profiles.list(state.config)) {
+      const g = p.group || '';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(p);
+    }
+    for (const [g, items] of groups) {
+      const parent = g ? document.createElement('optgroup') : sel;
+      if (g) parent.label = g;
+      for (const p of items) {
+        const o = document.createElement('option');
+        o.value = p.id;
+        o.textContent = p.name + (p.edited ? ' (edited)' : '');
+        if (p.id === selectedId) o.selected = true;
+        parent.append(o);
+      }
+      if (g) sel.append(parent);
+    }
+    return sel;
+  }
+
+  let pickerFolder = '';
+  function openProfilePicker(folder) {
+    if (!folder || $('mainScreen').hidden && $('folderScreen').hidden) return;
+    pickerFolder = folder;
+    $('pickProfileFolder').textContent = folder;
+    const sel = profileSelect(Profiles.forFolder(state.config, folder).id);
+    sel.id = 'pickProfileSelect';
+    $('pickProfileSelect').replaceWith(sel);
+    const sum = () => {
+      const p = Profiles.get(state.config, sel.value);
+      $('pickProfileSummary').textContent = `${Profiles.summary(p)}. ${p.note || ''}`;
+    };
+    sel.addEventListener('change', sum);
+    sum();
+    $('pickProfileModal').hidden = false;
+  }
+
+  function closeProfilePicker(save) {
+    if (save) setFolderProfile(pickerFolder, $('pickProfileSelect').value);
+    else if (!Object.prototype.hasOwnProperty.call(state.config.folderProfiles || {}, pickerFolder)) setFolderProfile(pickerFolder, 'none');
+    $('pickProfileModal').hidden = true;
+  }
+
+  // --- profile manager ---
+  let editingProfileId = 'none';
+
+  function openProfiles(selectId) {
+    editingProfileId = selectId || activeProfile().id;
+    $('profilesModal').hidden = false;
+    renderProfiles();
+  }
+
+  function renderProfiles() {
+    const list = Profiles.list(state.config);
+    if (!list.some((p) => p.id === editingProfileId)) editingProfileId = 'none';
+    const box = $('profList');
+    box.innerHTML = '';
+    let lastGroup = null;
+    for (const p of list) {
+      const g = p.group || '';
+      if (g !== lastGroup) { if (g) box.append(el('div', 'prof-group', g)); lastGroup = g; }
+      const b = el('button', 'prof-item' + (p.id === editingProfileId ? ' is-current' : ''), '');
+      b.append(el('span', 'prof-name', p.name + (p.edited ? ' ✎' : '')), el('span', 'prof-sum', Profiles.summary(p)));
+      if (p.id === activeProfile().id) b.append(el('span', 'prof-badge', 'this folder'));
+      b.addEventListener('click', () => { editingProfileId = p.id; renderProfiles(); });
+      box.append(b);
+    }
+    renderProfileEditor(Profiles.get(state.config, editingProfileId));
+  }
+
+  // Store a change to a profile: built-ins keep their edits as overrides, custom ones in a list.
+  function updateProfile(id, mutate) {
+    const current = Profiles.get(state.config, id);
+    if (current.fixed) return;
+    const next = JSON.parse(JSON.stringify(current));
+    mutate(next);
+    const keep = (p) => ({ name: p.name, pictures: p.pictures, gifs: p.gifs, sounds: p.sounds, naming: p.naming, folders: p.folders, feudMax: p.feudMax });
+    if (Profiles.isBuiltIn(id)) {
+      saveConfigPart({ profileOverrides: { ...(state.config.profileOverrides || {}), [id]: keep(next) } });
+    } else {
+      const custom = (state.config.customProfiles || []).map((c) => (c.id === id ? { ...keep(next), id, note: c.note || '' } : c));
+      saveConfigPart({ customProfiles: custom });
+    }
+    updateFolderChip();
+  }
+
+  function field(label, control, hint) {
+    const f = el('label', 'field');
+    f.append(el('span', null, label), control);
+    if (hint) f.append(el('small', 'muted', hint));
+    return f;
+  }
+
+  function selectOf(options, value, onChange) {
+    const s = document.createElement('select');
+    s.className = 'prof-select';
+    for (const [v, t] of options) {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = t;
+      if (String(v) === String(value)) o.selected = true;
+      s.append(o);
+    }
+    s.addEventListener('change', () => onChange(s.value));
+    return s;
+  }
+
+  function renderProfileEditor(p) {
+    const box = $('profEdit');
+    box.innerHTML = '';
+    const locked = !!p.fixed;
+    const upd = (fn, rerender) => { updateProfile(p.id, fn); if (rerender !== false) renderProfiles(); };
+
+    const head = el('div', 'prof-head');
+    const nameIn = textInput(p.name, 'qinput prof-name-input', (v) => {
+      updateProfile(p.id, (x) => { x.name = v.trim() || x.name; });
+      const item = $('profList').querySelector('.prof-item.is-current .prof-name');
+      if (item) item.textContent = v.trim() || p.name;
+    }, 'Game name');
+    nameIn.disabled = locked;
+    nameIn.addEventListener('blur', () => renderProfiles());
+    head.append(nameIn);
+    const use = el('button', 'btn primary small-btn', p.id === activeProfile().id ? '✓ Used by this folder' : 'Use for this folder');
+    use.disabled = p.id === activeProfile().id || !state.folder;
+    use.addEventListener('click', () => { setFolderProfile(state.folder, p.id); renderProfiles(); toast(`This folder now uses ${p.name}.`); });
+    head.append(use);
+    box.append(head);
+    if (p.note) box.append(el('p', 'muted small prof-note', p.note));
+
+    if (locked) {
+      box.append(el('p', 'muted', 'This profile saves files exactly as they were found. To make your own, click ＋ New custom game, or pick a built-in profile and change it.'));
+      return;
+    }
+
+    const grid = el('div', 'prof-grid');
+
+    // Pictures
+    const pics = el('div', 'prof-sec');
+    pics.append(el('div', 'section-title', '🖼️ Pictures'));
+    pics.append(field('Format', selectOf([['keep', 'Keep as found'], ['jpg', 'JPG'], ['png', 'PNG']], p.pictures.format, (v) => upd((x) => { x.pictures.format = v; }))));
+    pics.append(field('Size', selectOf([['none', 'Keep their size'], ['custom', 'Set a size']], p.pictures.size, (v) => upd((x) => { x.pictures.size = v; }))));
+    if (p.pictures.size === 'custom') {
+      const presets = [['1920x1080', '1920 × 1080 (Full HD)'], ['1280x720', '1280 × 720 (HD)'], ['3840x2160', '3840 × 2160 (4K)'], ['1080x1080', '1080 × 1080 (square)'], ['1024x768', '1024 × 768 (4:3)'], ['other', 'Other…']];
+      const cur = `${p.pictures.width}x${p.pictures.height}`;
+      pics.append(field('Screen size', selectOf(presets, presets.some(([v]) => v === cur) ? cur : 'other', (v) => {
+        if (v === 'other') return;
+        const [w, h] = v.split('x').map(Number);
+        upd((x) => { x.pictures.width = w; x.pictures.height = h; });
+      })));
+      const wh = el('div', 'prof-wh');
+      const num = (val, set) => {
+        const i = document.createElement('input');
+        i.type = 'number'; i.min = '16'; i.max = '8192'; i.className = 'qinput'; i.value = val;
+        i.addEventListener('change', () => upd((x) => set(x, Math.min(8192, Math.max(16, parseInt(i.value, 10) || val)))));
+        return i;
+      };
+      wh.append(num(p.pictures.width, (x, v) => { x.pictures.width = v; }), el('span', 'muted', '×'), num(p.pictures.height, (x, v) => { x.pictures.height = v; }), el('span', 'muted small', 'px'));
+      pics.append(wh);
+      pics.append(field('How to fit', selectOf([['fit', 'Fit inside (no cropping, never enlarged)'], ['fill', 'Fill and crop to exactly this size']], p.pictures.fit, (v) => upd((x) => { x.pictures.fit = v; }))));
+    }
+    grid.append(pics);
+
+    // GIFs + sounds
+    const media = el('div', 'prof-sec');
+    media.append(el('div', 'section-title', '🎞️ GIFs and clips'));
+    media.append(field('Animated GIFs', selectOf([['keep', 'Keep as GIF'], ['mp4', 'Turn into MP4 video']], p.gifs, (v) => upd((x) => { x.gifs = v; })), 'Some programs only show the first frame of a GIF. MP4 plays everywhere and is smaller.'));
+    media.append(el('div', 'section-title', '🎵 Sounds'));
+    media.append(field('Format', selectOf([['keep', 'Keep as found'], ['mp3', 'MP3'], ['wav', 'WAV'], ['m4a', 'M4A (AAC)']], p.sounds.format, (v) => upd((x) => { x.sounds.format = v; }))));
+    const lvl = el('label', 'checkrow');
+    const lvlBox = document.createElement('input');
+    lvlBox.type = 'checkbox';
+    lvlBox.checked = !!p.sounds.level;
+    lvlBox.addEventListener('change', () => upd((x) => { x.sounds.level = lvlBox.checked; }));
+    lvl.append(lvlBox, document.createTextNode(' Even out the volume'));
+    media.append(lvl);
+    grid.append(media);
+
+    // Names + folders + Feud
+    const names = el('div', 'prof-sec');
+    names.append(el('div', 'section-title', '🏷️ File names and folders'));
+    names.append(field('Names', selectOf([
+      ['title', 'Use titles (Eiffel Tower.jpg)'],
+      ['number', 'Number them (01.jpg, 02.jpg)'],
+      ['number-title', 'Number and title (01 - Eiffel Tower.jpg)'],
+      ['title-creator', 'Title - Artist, for sounds (Song - Artist.mp3)']
+    ], p.naming.style, (v) => upd((x) => { x.naming.style = v; }))));
+    if (p.naming.style === 'number' || p.naming.style === 'number-title') {
+      names.append(field('Start each name with', textInput(p.naming.prefix, 'qinput', (v) => updateProfile(p.id, (x) => { x.naming.prefix = v.replace(/[<>:"/\\|?*]/g, '').slice(0, 30); }), 'Optional, like Round1_Q'), 'Example: Round1_Q gives Round1_Q01, Round1_Q02…'));
+      const per = el('label', 'checkrow');
+      const perBox = document.createElement('input');
+      perBox.type = 'checkbox';
+      perBox.checked = !!p.naming.perType;
+      perBox.addEventListener('change', () => upd((x) => { x.naming.perType = perBox.checked; }));
+      per.append(perBox, document.createTextNode(' Number pictures, sounds and GIFs separately'));
+      names.append(per);
+    }
+    names.append(field('Folders', selectOf([
+      ['setting', 'Use the Subfolders option in Settings'],
+      ['none', 'Everything in one folder'],
+      ['type', 'Pictures, Sounds, and GIFs and Clips folders']
+    ], p.folders, (v) => upd((x) => { x.folders = v; }))));
+    names.append(el('div', 'section-title', '📊 Family Feud rounds'));
+    names.append(field('Most answers per question', selectOf([3, 4, 5, 6, 7, 8, 9, 10].map((v) => [v, String(v)]), p.feudMax, (v) => upd((x) => { x.feudMax = Number(v); })), 'New Family Feud rounds stay within this, and you can’t add more answers than this.'));
+    grid.append(names);
+    box.append(grid);
+
+    const actions = el('div', 'prof-actions');
+    const dup = el('button', 'btn small-btn', '⧉ Make a copy');
+    dup.addEventListener('click', () => {
+      const copy = Profiles.newCustom(`${p.name} copy`, p);
+      saveConfigPart({ customProfiles: [...(state.config.customProfiles || []), copy] });
+      editingProfileId = copy.id;
+      renderProfiles();
+      setTimeout(() => { const i = $('profEdit').querySelector('.prof-name-input'); if (i) { i.focus(); i.select(); } }, 30);
+    });
+    actions.append(dup);
+    if (p.builtIn && p.edited) {
+      const reset = el('button', 'btn small-btn', '↺ Reset to default');
+      reset.addEventListener('click', () => {
+        const o = { ...(state.config.profileOverrides || {}) };
+        delete o[p.id];
+        saveConfigPart({ profileOverrides: o });
+        updateFolderChip();
+        renderProfiles();
+      });
+      actions.append(reset);
+    }
+    if (!p.builtIn) {
+      const del = el('button', 'btn small-btn danger', 'Delete');
+      del.addEventListener('click', () => {
+        if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Delete for good?'; return; }
+        const custom = (state.config.customProfiles || []).filter((c) => c.id !== p.id);
+        const map = { ...(state.config.folderProfiles || {}) };
+        for (const k of Object.keys(map)) if (map[k] === p.id) map[k] = 'none';
+        saveConfigPart({ customProfiles: custom, folderProfiles: map });
+        editingProfileId = 'none';
+        updateFolderChip();
+        renderProfiles();
+      });
+      actions.append(del);
+    }
+    box.append(actions);
+  }
+
+  function setupProfiles() {
+    $('profClose').addEventListener('click', () => { $('profilesModal').hidden = true; if (state.tab === 'questions') renderDraft(); });
+    $('profNew').addEventListener('click', () => {
+      const n = (state.config.customProfiles || []).length + 1;
+      const fresh = Profiles.newCustom(`My game ${n}`, Profiles.withDefaults({}));
+      saveConfigPart({ customProfiles: [...(state.config.customProfiles || []), fresh] });
+      editingProfileId = fresh.id;
+      renderProfiles();
+      setTimeout(() => { const i = $('profEdit').querySelector('.prof-name-input'); if (i) { i.focus(); i.select(); } }, 30);
+    });
+    $('pickProfileOk').addEventListener('click', () => closeProfilePicker(true));
+    $('pickProfileManage').addEventListener('click', () => {
+      const id = $('pickProfileSelect').value;
+      closeProfilePicker(true);
+      openProfiles(id);
+    });
   }
 
   // ---------- add your own files ----------
@@ -2210,6 +2546,7 @@
     $('lightboxEdit').addEventListener('click', () => { const it = lightboxItem; if (it) { closeLightbox(); openEditor(it); } });
     setupDragDrop();
     setupCloseHandling();
+    setupProfiles();
     setupTrimmer();
     setupEditor();
 
@@ -2270,6 +2607,8 @@
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (!$('folderMenu').hidden) closeFolderMenu();
+      else if (!$('pickProfileModal').hidden) closeProfilePicker(false);
+      else if (!$('profilesModal').hidden) $('profilesModal').hidden = true;
       else if (!$('lightbox').hidden) closeLightbox();
       else if (!$('editModal').hidden) { $('editModal').hidden = true; ed.item = null; }
       else if (!$('trimModal').hidden) closeTrimmer();

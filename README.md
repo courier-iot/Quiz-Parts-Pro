@@ -3,7 +3,7 @@
 **Collect everything a game show program needs, in one Windows app.**
 Find pictures, copyright-free sounds and GIFs, cut clips from your own videos, trim sounds, crop and blur pictures, and build or write question rounds. Everything saves to the folder you choose, ready to load into your game show program, along with a printable host sheet.
 
-Current version: **v1.5.1**
+Current version: **v1.6.0**
 
 ---
 
@@ -18,6 +18,7 @@ Current version: **v1.5.1**
 - [The tray and saving](#the-tray-and-saving)
 - [Editing tools](#editing-tools)
 - [Folders and sessions](#folders-and-sessions)
+- [Program profiles](#program-profiles)
 - [Settings](#settings)
 - [Updates](#updates)
 - [Problems and bug reports](#problems-and-bug-reports)
@@ -47,10 +48,11 @@ When you close the app with unsaved items in the tray, or a question round you'r
 ## Quick start
 
 1. **Pick a save folder.** Everything you save goes here. Use a different folder for each game show program or game. Next time, the app offers your last folder and your recent ones.
-2. **Choose a tab:** Pictures, Sounds, GIFs & Clips or Questions.
-3. **Narrow it down** with the dropdowns across the top. Every dropdown is searchable: click it and start typing.
-4. **Click results** to add them to the tray at the bottom.
-5. **Press Save.** Files download to your folder, and question rounds become a printable host sheet.
+2. **Pick the game it's for.** The first time you use a folder, choose its program profile, like Popular Opinion. Files saved there are converted for that program automatically.
+3. **Choose a tab:** Pictures, Sounds, GIFs & Clips or Questions.
+4. **Narrow it down** with the dropdowns across the top. Every dropdown is searchable: click it and start typing.
+5. **Click results** to add them to the tray at the bottom.
+6. **Press Save.** Files download to your folder, and question rounds become a printable host sheet.
 
 ---
 
@@ -242,6 +244,55 @@ Click **🗂** in the top-right corner.
 
 ---
 
+## Program profiles
+
+A profile tells the app how files should come out for one game show program. Each save folder uses one profile. The folder button in the top-right corner shows which one, like `Trivia Night · Popular Opinion`.
+
+### What a profile controls
+
+| Setting | Options |
+|---|---|
+| Picture format | Keep as found, JPG or PNG |
+| Picture size | Keep their size, or set one (1920 × 1080, 1280 × 720, 4K, square, 4:3 or any size) |
+| How to fit | **Fit inside** (no cropping, never enlarged) or **Fill and crop** to exactly that size |
+| Animated GIFs | Keep as GIF, or turn into MP4 video |
+| Sound format | Keep as found, MP3, WAV or M4A |
+| Even out the volume | So every sound plays about as loud |
+| File names | Titles, numbers (`01`, `02`), number and title (`01 - Eiffel Tower`), or Title - Artist for sounds. Numbers can start with your own text, like `Round1_Q01`, and pictures, sounds and GIFs can be numbered separately. |
+| Folders | Use the Subfolders setting, everything in one folder, or `Pictures`, `Sounds`, and `GIFs and Clips` folders |
+| Family Feud answers | The most answers per question (3 to 10). New Feud rounds stay within it. |
+
+Conversions happen when you press **Save**, using the FFmpeg that comes with the app. If a file can't be converted, it's saved as it was, and the error log says why.
+
+### Built-in profiles
+
+| Profile | Set up for |
+|---|---|
+| Keep originals | No changes. Files are saved exactly as found. |
+| **Next Level Game Shows:** Popular Opinion | JPG 1920 × 1080, GIFs as MP4, MP3 with even volume, type folders, **at most 8 Feud answers** (its boards hold up to 8) |
+| Fact Face-Off, Mind Rush, The Big Guess, Ring Runners | JPG 1920 × 1080, GIFs as MP4, MP3 with even volume, type folders |
+| Big Music Game Show | MP3 with even volume, named `Title - Artist`, type folders |
+| **Game Show Junkies** | JPG 1920 × 1080, GIFs as MP4, MP3 with even volume, numbered `01 - Title`, type folders |
+
+Next Level Game Shows programs run on Adobe AIR and take PNG and JPG pictures, MP3 sound and MP4 video. AIR usually shows only the first frame of a GIF, which is why GIFs become MP4. The built-ins are starting points: change anything to match your setup, and **↺ Reset to default** puts one back.
+
+### Custom games
+
+Open the folder menu and choose **🎛 Manage profiles…**
+
+- **＋ New custom game** makes a new profile. Type its name at the top, and rename it any time.
+- **⧉ Make a copy** copies any profile, built-in or custom, so you can start from one that's close.
+- **Use for this folder** switches the current folder to that profile.
+- **Delete** removes a custom game. Click it twice to confirm. Folders that used it go back to Keep originals.
+
+Changes save as you make them.
+
+### Switching a folder's profile
+
+Click the folder button in the top-right corner. Under **Program profile for this folder**, pick a different one.
+
+---
+
 ## Settings
 
 Click **⚙** in the top-right corner.
@@ -355,7 +406,7 @@ To release an update, bump `"version"` in `package.json` and push.
 **Project layout**
 
 ```
-main.js                 App window, downloads, settings, PDF host sheet, clip maker, updater,
+main.js                 App window, downloads, profile conversions, settings, PDF host sheet, clip maker, updater,
                         error log, crash handling, bug reports, sound trimmer, picture loading
                         and saving, file import, sessions
 preload.js              Safe bridge between the window and main.js
@@ -366,6 +417,7 @@ renderer/
                         error catching, bug report form, log viewer, sound trimmer,
                         picture editor, folder menu, sessions, drag and drop
   catalog.js            Picture, sound and GIF categories and filters
+  profiles.js           Built-in program profiles and profile helpers
   sources.js            Openverse, Wikimedia Commons, TMDB and GIPHY searches
   questions.js          Question styles, generators, host sheet and copy text
   packs.js              Built-in Family Feud and Fill in the blank packs
@@ -383,6 +435,22 @@ build/icon.png          App icon
 ---
 
 ## Changelog
+
+### v1.6.0
+**Added**
+- **Program profiles:** picture format, size and fit, GIF to MP4, sound format, even volume, file naming, folders and Family Feud answer limit. Files are converted automatically when you save.
+- Built-in profiles for the Next Level Game Shows programs (Popular Opinion, Fact Face-Off, Big Music Game Show, Mind Rush, The Big Guess, Ring Runners) and Game Show Junkies.
+- **Custom games** with names you choose and can change, plus copying, resetting and deleting.
+- Each folder remembers its profile, and a new folder asks which game it's for.
+- **🎛 Manage profiles…** and a profile picker in the folder menu.
+
+**Removed**
+- Nothing.
+
+**Changed**
+- The folder button shows the folder's profile.
+- Family Feud rounds, the **＋ Answer** button and new blank Feud questions follow the profile's answer limit, with a warning when a question has too many.
+- The save message says which profile was used, and how many files couldn't be converted.
 
 ### v1.5.1
 **Added**

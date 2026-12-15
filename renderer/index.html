@@ -334,6 +334,39 @@
     </div>
   </div>
 
+  <!-- Program profiles -->
+  <div id="profilesModal" class="overlay" hidden>
+    <div class="modal xwide">
+      <h2>🎛 Program profiles</h2>
+      <p class="muted small">A profile sets how files come out for one game show program: picture format and size, GIFs, sound format and volume, file names and folders. Each save folder uses one profile. Changes save as you make them.</p>
+      <div class="prof-layout">
+        <div>
+          <div id="profList" class="prof-list"></div>
+          <button id="profNew" class="btn add-q prof-new">＋ New custom game</button>
+        </div>
+        <div id="profEdit" class="prof-edit"></div>
+      </div>
+      <div class="modal-actions">
+        <button id="profClose" class="btn primary">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Which game is this folder for? -->
+  <div id="pickProfileModal" class="overlay" hidden>
+    <div class="modal">
+      <h2>Which game is this folder for?</h2>
+      <p id="pickProfileFolder" class="muted small"></p>
+      <select id="pickProfileSelect" class="prof-select"></select>
+      <p id="pickProfileSummary" class="muted small"></p>
+      <p class="muted small">Files saved to this folder will be converted for that program. You can change it any time from the 📁 folder menu.</p>
+      <div class="modal-actions">
+        <button id="pickProfileManage" class="btn">Manage profiles…</button>
+        <button id="pickProfileOk" class="btn primary">Use this profile</button>
+      </div>
+    </div>
+  </div>
+
   <div id="dropOverlay" class="drop-overlay" hidden>
     <div class="drop-box">⬇ Drop pictures, sounds or videos to add them</div>
   </div>
@@ -343,6 +376,7 @@
   <script src="catalog.js"></script>
   <script src="dropdown.js"></script>
   <script src="sources.js"></script>
+  <script src="profiles.js"></script>
   <script src="packs.js"></script>
   <script src="questions.js"></script>
   <script src="app.js"></script>
