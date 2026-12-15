@@ -371,8 +371,7 @@
     { id: 'all', name: 'All Openverse' },
     { id: 'jamendo', name: 'Jamendo' },
     { id: 'freesound', name: 'Freesound' },
-    { id: 'wikimedia_audio', name: 'Wikimedia' },
-    { id: 'ccmixter', name: 'ccMixter' }
+    { id: 'wikimedia_audio', name: 'Wikimedia' }
   ];
 
   window.CATALOG = { PICTURES, SOUNDS, GIFS, GIF_RATINGS, LICENSES, SOURCE_NAMES, SOUND_PROVIDERS };

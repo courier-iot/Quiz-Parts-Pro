@@ -16,6 +16,18 @@ const API_HOSTS = new Set(['api.openverse.org', 'commons.wikimedia.org', 'api.th
 const MAX_DOWNLOAD_BYTES = 250 * 1024 * 1024;
 
 let win = null;
+let allowClose = false;   // set once the window has agreed to close (tray saved or discarded)
+
+// Only one copy of the app at a time: a second copy would clear the first one's clips.
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0);
+}
+app.on('second-instance', () => {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+});
 
 // ---------- config ----------
 // The installed app keeps settings in AppData. The portable exe keeps them in a file
@@ -94,6 +106,29 @@ function createWindow() {
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
 
+  // Block reload and developer-tools keys, so a stray F5 or Ctrl+R can't wipe the tray.
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown') return;
+    const key = String(input.key || '').toLowerCase();
+    const ctrl = input.control || input.meta;
+    if (key === 'f5' || key === 'f12' || (ctrl && key === 'r') || (ctrl && input.shift && (key === 'i' || key === 'j' || key === 'c'))) {
+      e.preventDefault();
+    }
+  });
+
+  // Ask the window first, so it can warn about unsaved items in the tray.
+  let closeTimer = null;
+  win.on('close', (e) => {
+    if (allowClose || win.webContents.isDestroyed() || win.webContents.isCrashed()) return;
+    e.preventDefault();
+    win.webContents.send('app:close-request');
+    // If the window doesn't answer (frozen or broken), close anyway.
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => { allowClose = true; if (win && !win.isDestroyed()) win.close(); }, 2500);
+  });
+  ipcMain.removeHandler('app:close-ack');
+  ipcMain.handle('app:close-ack', () => { clearTimeout(closeTimer); });
+
   // Crash and freeze handling for the window.
   win.webContents.on('render-process-gone', (_e, details) => {
     if (details.reason === 'clean-exit') return;
@@ -130,7 +165,20 @@ function createWindow() {
   });
 }
 
+ipcMain.handle('app:close-now', () => {
+  allowClose = true;
+  if (win && !win.isDestroyed()) win.close();
+});
+
+// Quit without asking the window (updates, crash dialog).
+function forceQuit() {
+  allowClose = true;
+  app.quit();
+}
+
 app.whenReady().then(() => {
+  // No app menu: it carried Reload and developer-tools shortcuts. Copy and paste still work.
+  Menu.setApplicationMenu(null);
   // Clips made last time aren't in the tray anymore, so clear them out.
   fsp.rm(clipsDir(), { recursive: true, force: true }).catch(() => {});
   createWindow();
@@ -479,7 +527,7 @@ ipcMain.handle('update:install', async (e) => {
       await downloadWithProgress(u.assetUrl, dest, u.size, e.sender);
       spawn(dest, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
     }
-    setTimeout(() => app.quit(), 400);
+    setTimeout(forceQuit, 400);
     return { ok: true };
   } catch (err) {
     installing = false;
@@ -712,7 +760,7 @@ async function crashDialog(message, detail) {
       if (url) await shell.openExternal(url);
       else clipboard.writeText(`${report.title}\n\n${report.body}`);
     }
-    if (r.response === 2) { app.quit(); return; }
+    if (r.response === 2) { forceQuit(); return; }
     if (win && !win.isDestroyed()) win.webContents.reload();
     else createWindow();
   } finally {

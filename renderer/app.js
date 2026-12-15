@@ -285,7 +285,7 @@
   function showEmpty(ts, message) {
     ts.container.innerHTML = '';
     const box = el('div', 'empty-state');
-    box.append(el('div', 'empty-icon', state.tab === 'pictures' ? '🖼️' : '🎵'), el('div', null, message));
+    box.append(el('div', 'empty-icon', ({ pictures: '🖼️', sounds: '🎵', gifs: '🎞️' })[state.tab] || '🔎'), el('div', null, message));
     ts.container.append(box);
   }
 
@@ -301,6 +301,7 @@
     const notices = [];
 
     if (reset) {
+      ts.keyMissing = false;
       ts.container.innerHTML = '';
       ts.seen = new Set();
       ts.count = 0;
@@ -317,6 +318,7 @@
       if (sources.includes('giphy') && !String(state.config.giphyKey || '').trim()) {
         sources = [];
         notices.push('GIFs come from GIPHY — add your free key in Settings.');
+        ts.keyMissing = true;
       }
       for (const s of sources) {
         ts.cursors[s] = (s === 'wikimedia' || s === 'giphy') ? 0 : 1;
@@ -375,7 +377,7 @@
         ts.count += fresh.length;
         added += fresh.length;
       }
-      if (added >= 8) break;
+      if (added >= 8 || tab === 'gifs') break;
     }
 
     ts.loading = false;
@@ -388,7 +390,11 @@
       setNotice(ts.notice, notices.some((n) => n.includes('Settings')) ? { label: 'Open Settings', run: openSettings } : null);
       updateLoadUi();
     }
-    if (ts.count === 0) showEmpty(ts, 'Nothing found. Try another filter, a different source, or simpler search words.');
+    if (ts.count === 0) {
+      if (ts.keyMissing && tab === 'gifs') showEmpty(ts, 'Add your free GIPHY key in ⚙ Settings to search GIFs. Or choose 🎬 Make from my video to make your own clips.');
+      else if (errors.length && !Object.values(ts.cursors).some((c) => c !== null && c !== undefined)) showEmpty(ts, `Couldn't search right now. ${errors[0]}`);
+      else showEmpty(ts, 'Nothing found. Try another filter, a different source, or simpler search words.');
+    }
   }
 
   // ---------- rendering results ----------
@@ -1989,6 +1995,10 @@
       open.addEventListener('click', () => openSession(s.id));
       const del = el('button', 'btn small-btn danger', 'Delete');
       del.addEventListener('click', async () => {
+        if (sessionInUse(s.id)) {
+          toast("Files from this session are in your tray or round right now. Save or clear them before deleting it.");
+          return;
+        }
         if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Delete for good?'; return; }
         await window.qp.deleteSession(s.id);
         renderSessions();
@@ -1996,6 +2006,16 @@
       row.append(info, open, del);
       box.append(row);
     }
+  }
+
+  function sessionInUse(id) {
+    const re = new RegExp(`[\\\\/]sessions[\\\\/]${id}[\\\\/]`);
+    const paths = [];
+    const add = (it) => { if (it && it.localPath) paths.push(it.localPath); };
+    const scan = (it) => { add(it); if (it && it.kind === 'round') (it.questions || []).forEach((q) => add(q.media)); };
+    for (const it of state.tray.values()) scan(it);
+    if (state.tabs.questions && state.tabs.questions.draft) scan(state.tabs.questions.draft);
+    return paths.some((p) => re.test(p));
   }
 
   function openSessions() {
@@ -2045,6 +2065,69 @@
     if (state.tab === 'questions') renderDraft();
     $('sessionsModal').hidden = true;
     toast(`Opened "${s.name}".${folderMsg}${res.missing ? ` ${res.missing} file(s) are missing.` : ''}`);
+  }
+
+  // ---------- closing with unsaved items ----------
+  function pendingSummary() {
+    const items = [...state.tray.values()];
+    const rounds = items.filter((i) => i.kind === 'round').length;
+    const files = items.length - rounds;
+    const draft = state.tabs.questions && state.tabs.questions.draft && state.tabs.questions.draft.questions.length;
+    const parts = [];
+    if (files) parts.push(`${files} file${files === 1 ? '' : 's'}`);
+    if (rounds) parts.push(`${rounds} question round${rounds === 1 ? '' : 's'}`);
+    return { items: items.length, draft: !!draft, text: parts.join(' and ') };
+  }
+
+  function handleCloseRequest() {
+    window.qp.ackClose();
+    const p = pendingSummary();
+    if (state.saving) {
+      $('closeText').textContent = 'A save is still running. Wait for it to finish, or close anyway and lose what has not saved yet.';
+      $('closeSaveBtn').hidden = true;
+      $('closeSessionBtn').hidden = true;
+      $('closeModal').hidden = false;
+      return;
+    }
+    if (!p.items && !p.draft) { window.qp.closeNow(); return; }
+    const bits = [];
+    if (p.items) bits.push(`Your tray has ${p.text} that ${p.items === 1 ? "hasn't" : "haven't"} been saved.`);
+    if (p.draft) bits.push("You're also partway through a question round that isn't in the tray.");
+    $('closeText').textContent = bits.join(' ') + ' They will be lost if you close now.';
+    $('closeSaveBtn').hidden = !p.items;
+    $('closeSessionBtn').hidden = false;
+    $('closeModal').hidden = false;
+  }
+
+  function setupCloseHandling() {
+    window.qp.onCloseRequest(handleCloseRequest);
+    $('closeCancelBtn').addEventListener('click', () => { $('closeModal').hidden = true; });
+    $('closeDiscardBtn').addEventListener('click', () => { $('closeModal').hidden = true; window.qp.closeNow(); });
+    $('closeSaveBtn').addEventListener('click', async () => {
+      $('closeModal').hidden = true;
+      await saveTray();
+      const p = pendingSummary();
+      if (!p.items && !p.draft) window.qp.closeNow();
+      else handleCloseRequest();
+    });
+    $('closeSessionBtn').addEventListener('click', async () => {
+      const items = [...state.tray.values()].map((it) => { const { status, error, ...rest } = it; return rest; });
+      const draft = state.tabs.questions && state.tabs.questions.draft;
+      const name = `Unsaved work ${new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
+      $('closeSessionBtn').disabled = true;
+      try {
+        const res = await window.qp.saveSession({ name, folder: state.folder, items, draft });
+        if (!res.ok) throw new Error(res.error || 'Saving the session failed.');
+        $('closeModal').hidden = true;
+        window.qp.closeNow();
+      } catch (err) {
+        $('closeModal').hidden = true;
+        toast(err.message || 'Saving the session failed.');
+        logProblem('ERROR', 'Saving a session on close failed', err.message || String(err));
+      } finally {
+        $('closeSessionBtn').disabled = false;
+      }
+    });
   }
 
   // ---------- updates ----------
@@ -2126,6 +2209,7 @@
     $('addFilesBtn').addEventListener('click', addFiles);
     $('lightboxEdit').addEventListener('click', () => { const it = lightboxItem; if (it) { closeLightbox(); openEditor(it); } });
     setupDragDrop();
+    setupCloseHandling();
     setupTrimmer();
     setupEditor();
 
@@ -2149,6 +2233,7 @@
       const r = $('results');
       const ts = T();
       if (!ts || ts.loading) return;
+      if (state.tab === 'gifs') return; // GIFs only load more on button press, to save GIPHY's hourly limit
       if (r.scrollTop + r.clientHeight > r.scrollHeight - 300 && !$('loadMoreBtn').hidden) runSearch(false);
     });
 

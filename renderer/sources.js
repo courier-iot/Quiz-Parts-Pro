@@ -216,7 +216,11 @@
     const k = String(key || '').trim();
     if (!k) throw new Error('Add your free GIPHY key in Settings to search GIFs.');
     const p = new URLSearchParams({ api_key: k, q: query, limit: '30', offset: String(offset), rating, lang: 'en' });
-    const data = await getJson(`https://api.giphy.com/v1/gifs/search?${p}`);
+    const r = await window.qp.fetchJson(`https://api.giphy.com/v1/gifs/search?${p}`);
+    if (r.status === 429) throw new Error("GIPHY's free limit of 100 searches an hour has been reached. Try again a bit later.");
+    if (r.status === 401 || r.status === 403) throw new Error("GIPHY didn't accept your key. Check it in Settings.");
+    if (!r.ok || !r.data) throw new Error(r.error || 'GIPHY did not answer.');
+    const data = r.data;
     const items = [];
     for (const r of data.data || []) {
       const im = r.images || {};

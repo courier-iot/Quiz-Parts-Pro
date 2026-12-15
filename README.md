@@ -3,7 +3,7 @@
 **Collect everything a game show program needs, in one Windows app.**
 Find pictures, copyright-free sounds and GIFs, cut clips from your own videos, trim sounds, crop and blur pictures, and build or write question rounds. Everything saves to the folder you choose, ready to load into your game show program, along with a printable host sheet.
 
-Current version: **v1.5.0**
+Current version: **v1.5.1**
 
 ---
 
@@ -33,10 +33,14 @@ Get the latest version from the **Releases** page of this repo. Each release has
 
 | File | What it is | Best for |
 |---|---|---|
-| `Quiz-Parts-Pro-Setup-X.Y.Z.exe` | Installer. Adds Start menu and desktop shortcuts and an uninstaller. | Your main PC |
+| `Quiz-Parts-Pro-Setup-X.Y.Z.exe` | Installer. Installs for your Windows user (no administrator needed) and adds Start menu and desktop shortcuts and an uninstaller. | Your main PC |
 | `Quiz-Parts-Pro-Portable-X.Y.Z.exe` | One file, no install. Keeps its settings next to itself. | USB sticks, other PCs |
 
 > The app isn't code-signed, so Windows may show a SmartScreen warning the first time. Click **More info**, then **Run anyway**.
+
+Only one copy of Quiz Parts Pro runs at a time. Opening it again brings the open window to the front.
+
+When you close the app with unsaved items in the tray, or a question round you're partway through, it asks whether to **save them to the folder**, **keep them as a session**, or **close without saving**.
 
 ---
 
@@ -96,7 +100,7 @@ Works the same way as Pictures.
 
 - **▶** plays a preview. Only one sound plays at a time.
 - **✂ Trim** cuts out just the part you want. See [Editing tools](#editing-tools).
-- **Source** narrows results to Jamendo, Freesound, Wikimedia or ccMixter.
+- **Source** narrows results to Jamendo, Freesound or Wikimedia.
 
 ---
 
@@ -121,6 +125,7 @@ Add your free GIPHY key in **Settings** first.
 | Memes & Classics | Kind |
 
 - **Rating** limits results to G, PG, PG-13 or R. The default is PG-13.
+- Click **Load more** for more results. GIFs don't load more as you scroll, to save searches.
 - GIFs save as **GIF** files by default. In Settings you can switch to **MP4**, which makes much smaller files.
 - A free GIPHY key allows 100 searches an hour. Each search or "Load more" counts as one.
 
@@ -233,7 +238,7 @@ Click **🗂** in the top-right corner.
 
 - **Save session** keeps everything in your tray, plus any question round you're working on, under a name you choose. Clips, trimmed sounds and edited pictures are saved with it.
 - **Open** puts a saved session back in the tray and switches to the folder it was using.
-- **Delete** removes a session. Click it twice to confirm.
+- **Delete** removes a session. Click it twice to confirm. You can't delete a session while its files are in your tray.
 
 ---
 
@@ -378,6 +383,21 @@ build/icon.png          App icon
 ---
 
 ## Changelog
+
+### v1.5.1
+**Added**
+- A prompt when closing with unsaved items or an unfinished question round: save to the folder, keep as a session, or close anyway.
+- Clear messages when GIPHY's hourly limit is reached, or the key is missing or wrong.
+
+**Removed**
+- The hidden app menu, so F5 and Ctrl+R can't reload the window and wipe the tray, and the developer tools can't be opened by accident.
+- ccMixter from the Sounds source filter, because Openverse doesn't search it.
+
+**Changed**
+- Only one copy of the app can run at a time. Opening it again brings the open window to the front.
+- The installer now installs for the current Windows user only, so self-updates never need administrator rights. If you installed an earlier version "for all users", uninstall it first.
+- GIF results load more only when you click **Load more**, not as you scroll, to save GIPHY searches.
+- A session can't be deleted while its files are in the tray.
 
 ### v1.5.0
 **Added**
