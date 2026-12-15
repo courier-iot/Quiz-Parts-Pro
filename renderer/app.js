@@ -1751,6 +1751,7 @@
     const pics = el('div', 'prof-sec');
     pics.append(el('div', 'section-title', '🖼️ Pictures'));
     pics.append(field('Format', selectOf([['keep', 'Keep as found'], ['jpg', 'JPG'], ['png', 'PNG']], p.pictures.format, (v) => upd((x) => { x.pictures.format = v; }))));
+    pics.append(field('JPEG file ending', selectOf([['jpg', '.jpg (most common)'], ['jpeg', '.jpeg']], p.pictures.jpegExt || 'jpg', (v) => upd((x) => { x.pictures.jpegExt = v; })), 'Same format either way. Pick .jpeg if a program only looks for that ending.'));
     pics.append(field('Size', selectOf([['none', 'Keep their size'], ['custom', 'Set a size']], p.pictures.size, (v) => upd((x) => { x.pictures.size = v; }))));
     if (p.pictures.size === 'custom') {
       const presets = [['1920x1080', '1920 × 1080 (Full HD)'], ['1280x720', '1280 × 720 (HD)'], ['3840x2160', '3840 × 2160 (4K)'], ['1080x1080', '1080 × 1080 (square)'], ['1024x768', '1024 × 768 (4:3)'], ['other', 'Other…']];

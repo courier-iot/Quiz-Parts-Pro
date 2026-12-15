@@ -360,6 +360,9 @@ ipcMain.handle('save:items', async (e, { folder, items, options }) => {
         }
       }
 
+      // JPEG files get the ending the profile asks for (.jpg or .jpeg).
+      if (/^\.jpe?g$/i.test(ext)) ext = profile.pictures.jpegExt === 'jpeg' ? '.jpeg' : '.jpg';
+
       const target = await uniquePath(dir, sanitizeName(it.fileBase || it.title), ext);
       await fsp.writeFile(target, buf);
 
@@ -1119,7 +1122,8 @@ function sanitizeProfile(p) {
       size: pic.size === 'custom' ? 'custom' : 'none',
       width: clampDim(pic.width, 1920),
       height: clampDim(pic.height, 1080),
-      fit: pic.fit === 'fill' ? 'fill' : 'fit'
+      fit: pic.fit === 'fill' ? 'fill' : 'fit',
+      jpegExt: pic.jpegExt === 'jpeg' ? 'jpeg' : 'jpg'
     },
     gifs: P.gifs === 'mp4' ? 'mp4' : 'keep',
     sounds: { format: ['keep', 'mp3', 'wav', 'm4a'].includes(snd.format) ? snd.format : 'keep', level: !!snd.level },

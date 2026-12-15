@@ -3,7 +3,7 @@
 **Collect everything a game show program needs, in one Windows app.**
 Find pictures, copyright-free sounds and GIFs, cut clips from your own videos, trim sounds, crop and blur pictures, and build or write question rounds. Everything saves to the folder you choose, ready to load into your game show program, along with a printable host sheet.
 
-Current version: **v1.6.0**
+Current version: **v1.6.1**
 
 ---
 
@@ -253,6 +253,7 @@ A profile tells the app how files should come out for one game show program. Eac
 | Setting | Options |
 |---|---|
 | Picture format | Keep as found, JPG or PNG |
+| JPEG file ending | `.jpg` (most common) or `.jpeg`. It's the same format either way; pick `.jpeg` if a program only looks for that ending. |
 | Picture size | Keep their size, or set one (1920 × 1080, 1280 × 720, 4K, square, 4:3 or any size) |
 | How to fit | **Fit inside** (no cropping, never enlarged) or **Fill and crop** to exactly that size |
 | Animated GIFs | Keep as GIF, or turn into MP4 video |
@@ -435,6 +436,16 @@ build/icon.png          App icon
 ---
 
 ## Changelog
+
+### v1.6.1
+**Added**
+- **JPEG file ending** option in profiles: save JPEG pictures as `.jpg` or `.jpeg`.
+
+**Removed**
+- Nothing.
+
+**Changed**
+- Nothing else.
 
 ### v1.6.0
 **Added**

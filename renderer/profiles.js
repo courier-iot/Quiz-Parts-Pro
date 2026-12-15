@@ -6,7 +6,7 @@
 (function () {
   // Defaults for every setting. A profile only needs to list what it changes.
   const BASE = {
-    pictures: { format: 'keep', size: 'none', width: 1920, height: 1080, fit: 'fit' },
+    pictures: { format: 'keep', size: 'none', width: 1920, height: 1080, fit: 'fit', jpegExt: 'jpg' },
     gifs: 'keep',          // 'keep' | 'mp4'
     sounds: { format: 'keep', level: false },
     naming: { style: 'title', prefix: '', perType: true },
@@ -117,6 +117,7 @@
     if (pic.format !== 'keep' || pic.size !== 'none') {
       bits.push(`${pic.format === 'keep' ? 'pictures' : pic.format.toUpperCase()}${pic.size === 'custom' ? ` ${pic.width}×${pic.height}${pic.fit === 'fill' ? ' crop' : ''}` : ''}`);
     }
+    if (pic.jpegExt === 'jpeg') bits.push('.jpeg');
     if (p.gifs === 'mp4') bits.push('GIF→MP4');
     if (p.sounds.format !== 'keep') bits.push(p.sounds.format.toUpperCase());
     if (p.sounds.level) bits.push('even volume');
